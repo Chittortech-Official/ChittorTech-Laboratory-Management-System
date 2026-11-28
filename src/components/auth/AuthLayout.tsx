@@ -9,8 +9,9 @@ import { LoginForm } from './LoginForm';
 import { RequestAccountForm } from './RequestAccountForm';
 import { ForgotPasswordView } from './ForgotPasswordView';
 import { RequestDemoModal } from './RequestDemoModal';
-import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { PortalPolicyModal, type FooterDocSection } from './PortalPolicyModal';
 import { BlossomPetals } from '@/components/common/BlossomPetals';
+import { LiveIstClockPill } from '@/components/common/LiveIstClockPill';
 
 interface AuthLayoutProps {
   onAuthSuccess: () => void;
@@ -18,15 +19,13 @@ interface AuthLayoutProps {
 
 export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
   const [mode, setMode] = useState<AuthMode>('login');
-  const [supabaseReady, setSupabaseReady] = useState<boolean>(false);
   const [showDemoModal, setShowDemoModal] = useState<boolean>(false);
+  const [footerModalSection, setFooterModalSection] = useState<FooterDocSection | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const brandingRef = useRef<HTMLDivElement>(null);
   const formBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setSupabaseReady(isSupabaseConfigured());
-
     // Respect reduced-motion preferences
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReducedMotion) return;
@@ -76,11 +75,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-            <span>{supabaseReady ? 'Database Connected' : 'Database Ready'}</span>
-          </span>
-          <span className="text-slate-400 text-[11px] font-mono">v1.2.0-QA</span>
+          <LiveIstClockPill compact />
+          <span className="text-slate-500 text-[11px] font-mono">v1.2.0-QA</span>
         </div>
       </header>
 
@@ -209,18 +205,42 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
       {/* Footer minimal info */}
       <footer className="relative z-10 w-full max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between text-center sm:text-left gap-2 text-[11px] text-slate-400 py-1">
         <p>© {new Date().getFullYear()} ChittorTech. All rights reserved. Industrial Quality Assurance Suite.</p>
-        <p className="flex items-center gap-3">
-          <span className="hover:text-slate-600 cursor-pointer">Security Protocol</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setFooterModalSection('security')}
+            className="hover:text-slate-700 hover:underline cursor-pointer transition-colors"
+          >
+            Security Protocol
+          </button>
           <span>•</span>
-          <span className="hover:text-slate-600 cursor-pointer">Compliance Policy</span>
+          <button
+            type="button"
+            onClick={() => setFooterModalSection('compliance')}
+            className="hover:text-slate-700 hover:underline cursor-pointer transition-colors"
+          >
+            Compliance Policy
+          </button>
           <span>•</span>
-          <span className="hover:text-slate-600 cursor-pointer">Technical Support</span>
-        </p>
+          <button
+            type="button"
+            onClick={() => setFooterModalSection('support')}
+            className="hover:text-slate-700 hover:underline cursor-pointer transition-colors"
+          >
+            Technical Support
+          </button>
+        </div>
       </footer>
       {/* Request a Demo Modal */}
       <RequestDemoModal
         isOpen={showDemoModal}
         onClose={() => setShowDemoModal(false)}
+      />
+      {/* Security Protocol, Compliance Policy & Technical Support Modal */}
+      <PortalPolicyModal
+        activeSection={footerModalSection}
+        onSelectSection={setFooterModalSection}
+        onClose={() => setFooterModalSection(null)}
       />
     </div>
   );

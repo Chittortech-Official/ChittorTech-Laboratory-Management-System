@@ -8,7 +8,7 @@
   /* LIGHT INDUSTRIAL DESIGN SYSTEM TOKENS */
   --ct-bg-page: #F5F8FC;
   --ct-bg-card: #FFFFFF;
-  --ct-border: #E2E8F0;
+  --ct-border: #64748B;
   --ct-nav-bg: #EAF3FF;
   --ct-nav-active-bg: #D6E8FF;
   --ct-nav-active-text: #2563EB;
@@ -31,6 +31,37 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   min-height: 100dvh;
+}
+
+/* High-Visibility Industrial Borders for All Cards, Boxes, Inputs & Dividers */
+@layer utilities {
+  .border-slate-100,
+  .border-slate-100\/80 {
+    border-color: #94a3b8 !important;
+  }
+
+  .border-slate-200,
+  .border-slate-200\/60,
+  .border-slate-200\/70,
+  .border-slate-200\/80,
+  .border-slate-200\/90,
+  .border-\[\#E2E8F0\],
+  .border-\[\#CBD5E1\] {
+    border-color: #64748b !important;
+  }
+
+  .border-slate-300,
+  .border-slate-300\/80 {
+    border-color: #475569 !important;
+  }
+
+  .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #94a3b8 !important;
+  }
+
+  .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #64748b !important;
+  }
 }
 
 /* Custom subtle scrollbar */

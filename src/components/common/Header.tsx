@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { LiveIstClockPill } from './LiveIstClockPill';
 
 interface HeaderProps {
   onLogout?: () => void;
@@ -181,15 +182,9 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
               </button>
             )}
 
-            {/* Database Connection Pill */}
-            <div className="hidden sm:flex items-center gap-2 rounded-full border border-[#DCFCE7] bg-[#DCFCE7] px-3 py-1 text-xs">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#15803D] opacity-60"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#15803D]"></span>
-              </span>
-              <span className="text-[11px] font-semibold text-[#15803D]">
-                Database Live
-              </span>
+            {/* Live IST Clock (HH:MM:SS + Date) Pill */}
+            <div className="hidden sm:flex">
+              <LiveIstClockPill />
             </div>
 
             {/* ENTERPRISE PROFILE TRIGGER & DROPDOWN (Settings is accessible inside) */}

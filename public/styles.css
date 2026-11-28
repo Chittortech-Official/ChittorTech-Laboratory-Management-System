@@ -1812,11 +1812,6 @@ video {
   border-color: rgb(214 232 255 / var(--tw-border-opacity, 1));
 }
 
-.border-\[\#DCFCE7\] {
-  --tw-border-opacity: 1;
-  border-color: rgb(220 252 231 / var(--tw-border-opacity, 1));
-}
-
 .border-\[\#E2E8F0\] {
   --tw-border-opacity: 1;
   border-color: rgb(226 232 240 / var(--tw-border-opacity, 1));
@@ -2021,6 +2016,11 @@ video {
 
 .border-slate-300\/80 {
   border-color: rgb(203 213 225 / 0.8);
+}
+
+.border-slate-400 {
+  --tw-border-opacity: 1;
+  border-color: rgb(148 163 184 / var(--tw-border-opacity, 1));
 }
 
 .border-slate-700 {
@@ -2584,6 +2584,11 @@ video {
   --tw-gradient-stops: var(--tw-gradient-from), #3B82F6 var(--tw-gradient-via-position), var(--tw-gradient-to);
 }
 
+.via-\[\#EFF6FF\] {
+  --tw-gradient-to: rgb(239 246 255 / 0)  var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), #EFF6FF var(--tw-gradient-via-position), var(--tw-gradient-to);
+}
+
 .via-\[\#F5F9FF\] {
   --tw-gradient-to: rgb(245 249 255 / 0)  var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), #F5F9FF var(--tw-gradient-via-position), var(--tw-gradient-to);
@@ -2623,6 +2628,10 @@ video {
 
 .to-\[\#CCFBF1\]\/40 {
   --tw-gradient-to: rgb(204 251 241 / 0.4) var(--tw-gradient-to-position);
+}
+
+.to-\[\#E0F2FE\] {
+  --tw-gradient-to: #E0F2FE var(--tw-gradient-to-position);
 }
 
 .to-\[\#F0FDFA\] {
@@ -3670,13 +3679,37 @@ video {
   transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
 }
 
+.border-slate-100,
+  .border-slate-100\/80 {
+  border-color: #94a3b8 !important;
+}
+
+.border-slate-200,
+  .border-slate-200\/60,
+  .border-slate-200\/70,
+  .border-slate-200\/80,
+  .border-slate-200\/90,
+  .border-\[\#E2E8F0\],
+  .border-\[\#CBD5E1\] {
+  border-color: #64748b !important;
+}
+
+.border-slate-300,
+  .border-slate-300\/80 {
+  border-color: #475569 !important;
+}
+
+.divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #94a3b8 !important;
+}
+
 :root {
   --background: #F5F8FC;
   --foreground: #334155;
   /* LIGHT INDUSTRIAL DESIGN SYSTEM TOKENS */
   --ct-bg-page: #F5F8FC;
   --ct-bg-card: #FFFFFF;
-  --ct-border: #E2E8F0;
+  --ct-border: #64748B;
   --ct-nav-bg: #EAF3FF;
   --ct-nav-active-bg: #D6E8FF;
   --ct-nav-active-text: #2563EB;
@@ -3700,6 +3733,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
   min-height: 100dvh;
 }
+
+/* High-Visibility Industrial Borders for All Cards, Boxes, Inputs & Dividers */
 
 /* Custom subtle scrollbar */
 
@@ -3987,6 +4022,11 @@ body {
 .hover\:border-blue-400:hover {
   --tw-border-opacity: 1;
   border-color: rgb(96 165 250 / var(--tw-border-opacity, 1));
+}
+
+.hover\:border-blue-500:hover {
+  --tw-border-opacity: 1;
+  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-emerald-400:hover {
@@ -4281,6 +4321,14 @@ body {
 .hover\:shadow-blue-500\/35:hover {
   --tw-shadow-color: rgb(59 130 246 / 0.35);
   --tw-shadow: var(--tw-shadow-colored);
+}
+
+.hover\:border-\[\#CBD5E1\]:hover {
+  border-color: #64748b !important;
+}
+
+.hover\:border-slate-300:hover {
+  border-color: #475569 !important;
 }
 
 .focus\:border-\[\#2563EB\]:focus {
@@ -4796,6 +4844,7 @@ body {
 .\[\&_td\]\:border-\[\#CBD5E1\] td {
   --tw-border-opacity: 1;
   border-color: rgb(203 213 225 / var(--tw-border-opacity, 1));
+  border-color: #64748b !important;
 }
 
 .\[\&_th\:last-child\]\:border-r-0 th:last-child {
