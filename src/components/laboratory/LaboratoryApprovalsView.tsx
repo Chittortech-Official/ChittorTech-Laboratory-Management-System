@@ -14,6 +14,7 @@ import { ApprovalCounts, LabRole, LaboratoryRecord, LaboratoryRecordWithHistory 
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
+import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface LaboratoryApprovalsViewProps {
   userId: string;
@@ -74,14 +75,14 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
   const [error, setError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<LaboratoryRecord | null>(null);
 
-  const loadApprovals = useCallback(async () => {
-    setLoading(true);
+  const loadApprovals = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const res = await fetch('/api/approvals', { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setError(data.error || 'Failed to load laboratory approvals.');
+        if (!silent) setError(data.error || 'Failed to load laboratory approvals.');
         return;
       }
       setRecords(data.records || []);
@@ -90,15 +91,19 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
         onCountsUpdated?.(data.counts);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to connect to laboratory approvals service.');
+      if (!silent) setError(err?.message || 'Unable to connect to laboratory approvals service.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onCountsUpdated]);
 
   useEffect(() => {
     loadApprovals();
   }, [loadApprovals]);
+
+  useWorkflowSync('approvals', () => {
+    loadApprovals(true);
+  });
 
   const filtered = records.filter((r) => {
     if (filter === 'all') return true;
@@ -149,7 +154,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
           </div>
         </div>
         <button
-          onClick={loadApprovals}
+          onClick={() => loadApprovals(false)}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

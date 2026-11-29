@@ -17,6 +17,7 @@ import { ApprovalCounts, LaboratoryRecord, LaboratoryRecordWithHistory } from '@
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
+import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface SubmittedApplicationsViewProps {
   userId: string;
@@ -74,14 +75,14 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   const [error, setError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<LaboratoryRecord | null>(null);
 
-  const loadApplications = useCallback(async () => {
-    setLoading(true);
+  const loadApplications = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const res = await fetch('/api/approvals', { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setError(data.error || 'Failed to load submitted applications.');
+        if (!silent) setError(data.error || 'Failed to load submitted applications.');
         return;
       }
       setRecords(data.records || []);
@@ -90,15 +91,19 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
         onCountsUpdated?.(data.counts);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to connect to approval tracking service.');
+      if (!silent) setError(err?.message || 'Unable to connect to approval tracking service.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onCountsUpdated]);
 
   useEffect(() => {
     loadApplications();
   }, [loadApplications]);
+
+  useWorkflowSync('approvals', () => {
+    loadApplications(true);
+  });
 
   const filtered = records.filter((r) => {
     if (filter === 'all') return true;
@@ -136,7 +141,7 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
         </div>
         <div className="flex items-center gap-2.5">
           <button
-            onClick={loadApplications}
+            onClick={() => loadApplications(false)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

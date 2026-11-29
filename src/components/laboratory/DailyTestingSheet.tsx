@@ -36,6 +36,7 @@ import {
 } from '@/lib/laboratory/exportService';
 import { parseXrfInstrumentFile, generateDemoXrfCsv, ParsedSample } from '@/lib/laboratory/xrfParser';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface DailyTestingSheetProps {
   user: UserProfile | null;
@@ -601,6 +602,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
       }
 
       setShowReview(false);
+      broadcastWorkflowSync('approvals');
       showSuccess({
         type: 'create',
         title: intent === 'submit' ? 'Laboratory Record Submitted Successfully' : 'Laboratory Draft Saved Successfully',

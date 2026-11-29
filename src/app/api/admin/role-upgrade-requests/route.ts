@@ -1,6 +1,8 @@
 import { requireQaManagerAdmin, noStoreJson } from '@/lib/auth/adminGuard';
 import { getAdminSupabaseClient } from '@/lib/auth/roleStore';
 
+export const dynamic = 'force-dynamic';
+
 // GET /api/admin/role-upgrade-requests?status=all|pending|approved|rejected
 export async function GET(request: Request) {
   try {

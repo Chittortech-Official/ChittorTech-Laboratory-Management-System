@@ -25,6 +25,7 @@ import { calculateBoguePhases, BogueResult } from '@/lib/laboratory/bogueEngine'
 import { parseXrfInstrumentFile, generateDemoXrfCsv, ParsedSample } from '@/lib/laboratory/xrfParser';
 import { Sparkles, Award, TrendingUp, Info, Zap, Flame, AlertOctagon, CheckCheck, UploadCloud, FileSpreadsheet, Download, CheckCircle, FileText, RefreshCw } from 'lucide-react';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 import { extractNextSampleId, checkIsDuplicateSampleId } from '@/lib/laboratory/sampleIdHelper';
 import { DailyTestingSheet } from './DailyTestingSheet';
 
@@ -397,6 +398,7 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, editRecord, on
 
       // Close modal on successful submission
       setShowConfirmModal(false);
+      broadcastWorkflowSync('approvals');
 
       const successTitle =
         effectiveIntent === 'draft'

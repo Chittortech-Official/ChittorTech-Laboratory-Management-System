@@ -21,6 +21,7 @@ import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { calculateBoguePhases } from '@/lib/laboratory/bogueEngine';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface ApprovalTimelineModalProps {
   record: LaboratoryRecord;
@@ -219,6 +220,7 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
         return;
       }
       setPendingConfirm(null);
+      broadcastWorkflowSync('approvals');
       showSuccess({
         type: 'update',
         title: 'Workflow Updated',

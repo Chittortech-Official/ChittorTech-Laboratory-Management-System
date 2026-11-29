@@ -1,12 +1,14 @@
-import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
+import { noStoreJson } from '@/lib/auth/adminGuard';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import {
   computeApprovalCounts,
   computeHistoricalMetrics,
   normalizeWorkflowStatus,
 } from '@/lib/laboratory/approvalWorkflow';
+
+export const dynamic = 'force-dynamic';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -42,12 +44,12 @@ export async function GET(request: Request) {
       const { data: rec, error: recError } = await recQuery.maybeSingle();
 
       if (recError || !rec || rec.is_deleted === true) {
-        return NextResponse.json({ success: false, error: 'Laboratory record not found or unauthorized.' }, { status: 404 });
+        return noStoreJson({ success: false, error: 'Laboratory record not found or unauthorized.' }, { status: 404 });
       }
 
       const wfStatus = normalizeWorkflowStatus(rec);
       if (isManager && wfStatus === 'draft' && rec.user_id !== auth.session.sub) {
-        return NextResponse.json({ success: false, error: 'Unsubmitted drafts are private to the owning Tester.' }, { status: 403 });
+        return noStoreJson({ success: false, error: 'Unsubmitted drafts are private to the owning Tester.' }, { status: 403 });
       }
 
       const { data: events, error: evtErr } = await supabase
@@ -56,7 +58,7 @@ export async function GET(request: Request) {
         .eq('record_id', recordId)
         .order('created_at', { ascending: true });
 
-      return NextResponse.json({
+      return noStoreJson({
         success: true,
         record: { ...rec, workflow_status: wfStatus },
         events: evtErr ? [] : events || [],
@@ -78,7 +80,7 @@ export async function GET(request: Request) {
 
     if (error) {
       if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
-        return NextResponse.json({
+        return noStoreJson({
           success: true,
           records: [],
           counts: computeApprovalCounts([], auth.role),
@@ -86,7 +88,7 @@ export async function GET(request: Request) {
         });
       }
       console.error('GET /api/approvals error:', error);
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return noStoreJson({ success: false, error: error.message }, { status: 500 });
     }
 
     const activeRecords = (data || [])
@@ -133,7 +135,7 @@ export async function GET(request: Request) {
     }
 
     if (summaryOnly) {
-      return NextResponse.json({ success: true, counts });
+      return noStoreJson({ success: true, counts });
     }
 
     const filteredRecords =
@@ -145,14 +147,14 @@ export async function GET(request: Request) {
           })
         : activeRecords;
 
-    return NextResponse.json({
+    return noStoreJson({
       success: true,
       records: filteredRecords,
       counts,
     });
   } catch (err: any) {
     console.error('GET /api/approvals exception:', err);
-    return NextResponse.json({ success: false, error: err.message || 'Internal server error' }, { status: 500 });
+    return noStoreJson({ success: false, error: err.message || 'Internal server error' }, { status: 500 });
   }
 }
 

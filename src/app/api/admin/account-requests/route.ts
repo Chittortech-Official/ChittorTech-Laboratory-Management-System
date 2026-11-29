@@ -1,6 +1,8 @@
 import { requireQaManagerAdmin, noStoreJson } from '@/lib/auth/adminGuard';
 import { getAdminSupabaseClient } from '@/lib/auth/roleStore';
 
+export const dynamic = 'force-dynamic';
+
 // GET /api/admin/account-requests?status=...&search=...&sort=desc|asc&page=1&pageSize=10
 export async function GET(request: Request) {
   try {

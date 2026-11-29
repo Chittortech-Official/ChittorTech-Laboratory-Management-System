@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { getRolePermissions } from '@/lib/auth/permissions';
+import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 import { LAB_ROLE_LABELS, normalizeLabRole } from '@/lib/auth/roleStore';
 import { LiveIstClockPill } from './LiveIstClockPill';
 
@@ -105,6 +106,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
       setHasPendingUpgrade(true);
       setLatestUpgrade(data.request || null);
       setUpgradeSubmitted(true);
+      broadcastWorkflowSync('admin');
     } catch {
       setUpgradeError('Network error while submitting your role upgrade request.');
     } finally {

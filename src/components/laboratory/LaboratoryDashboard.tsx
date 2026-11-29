@@ -21,6 +21,7 @@ import { AdministrationPanel } from '../admin/AdministrationPanel';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { getRolePermissions } from '@/lib/auth/permissions';
+import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { FolderKanban, BookOpen, Shield, ClipboardList } from 'lucide-react';
 
 interface LaboratoryDashboardProps {
@@ -52,11 +53,24 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [approvalCounts, setApprovalCounts] = useState<ApprovalCounts | null>(null);
   const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
 
+  const fetchApprovalBadgeCounts = React.useCallback(async () => {
+    if (!userId) return;
+    try {
+      const appRes = await fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' });
+      if (appRes.ok) {
+        const appData = await appRes.json();
+        if (appData?.counts) {
+          setApprovalCounts(appData.counts);
+        }
+      }
+    } catch {}
+  }, [userId]);
+
   const fetchRecentSummary = async () => {
     setLoadingRecent(true);
     try {
       const [recRes, appRes] = await Promise.all([
-        fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`),
+        fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`, { cache: 'no-store' }),
         fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' }),
       ]);
       const data = await recRes.json();
@@ -81,8 +95,19 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     if (!userId) return;
     if (activeTab === 'dashboard') {
       fetchRecentSummary();
+    } else {
+      fetchApprovalBadgeCounts();
     }
-  }, [userId, activeTab]);
+  }, [userId, activeTab, fetchApprovalBadgeCounts]);
+
+  // Real-time pending approval badge sync across all tabs
+  useWorkflowSync('approvals', () => {
+    if (activeTab === 'dashboard') {
+      fetchRecentSummary();
+    } else {
+      fetchApprovalBadgeCounts();
+    }
+  });
 
   const perms = getRolePermissions(user?.role);
 

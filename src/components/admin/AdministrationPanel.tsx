@@ -25,6 +25,7 @@ import { DEFAULT_PLANT_NAME, LAB_ROLE_LABELS } from '@/lib/auth/roleStore';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
+import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 
 type AdminSubTab = 'account_requests' | 'users' | 'role_upgrades';
 
@@ -205,6 +206,13 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
     loadAccountRequests();
     loadRoleUpgrades();
   }, [loadUsers, loadAccountRequests, loadRoleUpgrades]);
+
+  // Real-time sync for Account Requests, Role Upgrade Requests, and Users
+  useWorkflowSync('admin', () => {
+    loadUsers();
+    loadAccountRequests();
+    loadRoleUpgrades();
+  });
 
   const handleViewUserDetails = async (u: AdminUserRow) => {
     try {
