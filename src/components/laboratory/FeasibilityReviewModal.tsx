@@ -15,6 +15,8 @@ import {
 import { LabRole, LaboratoryServiceRequest } from '@/types';
 import {
   CHEMICAL_TEST_OPTIONS,
+  computeAllocationProgress,
+  generateDefaultSampleCode,
   MECHANICAL_TEST_OPTIONS,
   SERVICE_REQUEST_STATUS_META,
 } from '@/lib/laboratory/serviceRequestConstants';
@@ -26,6 +28,7 @@ export interface ActiveTesterOption {
   user_id: string;
   full_name: string;
   email: string;
+  qualified_tests?: string | null;
 }
 
 interface FeasibilityReviewModalProps {
@@ -72,29 +75,36 @@ export const FeasibilityReviewModal: React.FC<FeasibilityReviewModalProps> = ({
   const [reviewRemarks, setReviewRemarks] = useState(request.review_remarks || '');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
-  // Sample-level Work Allocation State
+  // Sample-level Sample Allotment State
   const samples = request.samples || [];
-  const defaultCompletion = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
   const [allocations, setAllocations] = useState<
     Record<
       string,
       {
-        assigned_tester_id: string;
-        assignment_date: string;
+        sample_code_no: string;
+        sample_description: string;
+        given_by: string;
+        date_of_receipt: string;
+        chemical_tester_id: string;
+        mechanical_tester_id: string;
         expected_completion_date: string;
-        special_instructions: string;
+        allotment_remarks: string;
       }
     >
   >(() => {
     const map: Record<string, any> = {};
-    for (const s of samples) {
+    samples.forEach((s, idx) => {
       map[s.id] = {
-        assigned_tester_id: s.assigned_tester_id || (testers[0]?.user_id || ''),
-        assignment_date: s.assignment_date || today,
-        expected_completion_date: s.expected_completion_date || defaultCompletion,
-        special_instructions: s.special_instructions || '',
+        sample_code_no: s.sample_code_no || s.sample_lab_id || generateDefaultSampleCode(request.request_number, idx),
+        sample_description: s.sample_description || `${s.product_type} — ${request.sample_details || 'Cement Sample'}`,
+        given_by: s.given_by || `${request.customer_name} (${request.department})`,
+        date_of_receipt: s.date_of_receipt || '',
+        chemical_tester_id: s.chemical_tester_id || '',
+        mechanical_tester_id: s.mechanical_tester_id || '',
+        expected_completion_date: s.expected_completion_date || '',
+        allotment_remarks: s.allotment_remarks || s.special_instructions || '',
       };
-    }
+    });
     return map;
   });
   const [allocating, setAllocating] = useState(false);
@@ -155,6 +165,17 @@ export const FeasibilityReviewModal: React.FC<FeasibilityReviewModalProps> = ({
 
   const handleAllocateWork = async () => {
     if (samples.length === 0) return;
+    for (const s of samples) {
+      const st = allocations[s.id];
+      if (!st?.sample_code_no?.trim() || !st?.sample_description?.trim() || !st?.given_by?.trim() || !st?.date_of_receipt) {
+        showError({
+          title: 'Sample Allotment Fields Required',
+          message: `Please confirm Sample Code No., Description, Given By, and Date of Receipt for ${s.product_type}.`,
+        });
+        return;
+      }
+    }
+
     setAllocating(true);
     try {
       const payload = {
@@ -171,20 +192,23 @@ export const FeasibilityReviewModal: React.FC<FeasibilityReviewModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showError({ title: 'Work Allocation Failed', message: data.error || 'Unable to allocate work.' });
+        showError({ title: 'Sample Allotment Failed', message: data.error || 'Unable to save sample allotment.' });
         return;
       }
 
       broadcastWorkflowSync('requests');
+      const prog = data.progress;
       showSuccess({
         type: 'create',
-        title: 'Work Allocated Successfully',
-        message: `Assigned ${samples.length} sample(s) for ${request.request_number}.`,
+        title: prog?.isFullyAllocated ? 'Sample Allotment Completed' : 'Partial Sample Allotment Saved',
+        message: prog?.isFullyAllocated
+          ? `All required Chemical & Mechanical work allotted for ${request.request_number}.`
+          : `Saved ${prog?.completed || 0}/${prog?.totalRequired || 0} required allocations for ${request.request_number}.`,
       });
       onUpdated();
       onClose();
     } catch (err: any) {
-      showError({ title: 'Network Error', message: err?.message || 'Failed to allocate work.' });
+      showError({ title: 'Network Error', message: err?.message || 'Failed to save sample allotment.' });
     } finally {
       setAllocating(false);
     }
@@ -402,130 +426,279 @@ export const FeasibilityReviewModal: React.FC<FeasibilityReviewModalProps> = ({
             )}
           </div>
 
-          {/* Work Allocation Section (Enabled ONLY after Feasibility Approval) */}
-          {(request.status === 'approved' || request.status === 'assigned') && (
-            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-4">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                  <Users className="w-4 h-4" /> Sample-Level Work Allocation to Active Testers
-                </h4>
-                {testers.length === 0 && (
-                  <span className="text-xs text-rose-700 font-semibold flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> No active Testers found in User Management
-                  </span>
+          {/* Sample Allotment Section (Enabled ONLY after Feasibility Approval) */}
+          {(request.status === 'approved' || request.status === 'assigned') && (() => {
+            const liveProgress = computeAllocationProgress(
+              samples.map((s) => ({
+                chemical_tests: s.chemical_tests,
+                mechanical_tests: s.mechanical_tests,
+                chemical_tester_id: allocations[s.id]?.chemical_tester_id || null,
+                mechanical_tester_id: allocations[s.id]?.mechanical_tester_id || null,
+              }))
+            );
+
+            return (
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                      <Users className="w-4 h-4" /> Sample Allotment Register (ChittorTech QA Laboratories)
+                    </h4>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Progress: <strong>{liveProgress.completed}/{liveProgress.totalRequired}</strong> required testing allocations
+                      {liveProgress.isPartiallyAllocated && (
+                        <span className="text-amber-700 font-semibold ml-1.5">
+                          ({liveProgress.remainingChemical} Chemical, {liveProgress.remainingMechanical} Mechanical remaining)
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {testers.length === 0 && (
+                    <span className="text-xs text-rose-700 font-semibold flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5" /> No active Testers found in User Management
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  {samples.map((s, idx) => {
+                    const hasChem = Array.isArray(s.chemical_tests) && s.chemical_tests.length > 0;
+                    const hasMech = Array.isArray(s.mechanical_tests) && s.mechanical_tests.length > 0;
+                    const state = allocations[s.id] || {
+                      sample_code_no: '',
+                      sample_description: '',
+                      given_by: '',
+                      date_of_receipt: '',
+                      chemical_tester_id: '',
+                      mechanical_tester_id: '',
+                      expected_completion_date: '',
+                      allotment_remarks: '',
+                    };
+
+                    return (
+                      <div key={s.id} className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div className="text-xs font-bold text-slate-900">
+                            Sample #{idx + 1}: {s.product_type} ({s.sample_quantity_kg ?? '—'} kg)
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Requested: {hasChem ? `${s.chemical_tests.length} Chemical` : 'No Chemical'} &bull;{' '}
+                            {hasMech ? `${s.mechanical_tests.length} Mechanical` : 'No Mechanical'}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Sample Code No. <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canAllocate}
+                              value={state.sample_code_no}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, sample_code_no: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold disabled:bg-slate-100"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Description of Sample <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canAllocate}
+                              value={state.sample_description}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, sample_description: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Given By <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canAllocate}
+                              value={state.given_by}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, given_by: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Date of Receipt <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="date"
+                              disabled={!canAllocate}
+                              value={state.date_of_receipt}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, date_of_receipt: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Sample Allotted To: Chemical & Mechanical */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          {hasChem && (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-emerald-800 mb-1">
+                                Sample Allotted To (Chemical)
+                              </label>
+                              <select
+                                disabled={!canAllocate}
+                                value={state.chemical_tester_id}
+                                onChange={(e) =>
+                                  setAllocations((prev) => ({
+                                    ...prev,
+                                    [s.id]: { ...state, chemical_tester_id: e.target.value },
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                              >
+                                <option value="">Select Chemical Tester...</option>
+                                {testers.map((t) => (
+                                  <option key={t.user_id} value={t.user_id}>
+                                    {t.full_name} {t.qualified_tests ? `(${t.qualified_tests})` : `(${t.email})`}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {hasMech && (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-blue-800 mb-1">
+                                Sample Allotted To (Mechanical)
+                              </label>
+                              <select
+                                disabled={!canAllocate}
+                                value={state.mechanical_tester_id}
+                                onChange={(e) =>
+                                  setAllocations((prev) => ({
+                                    ...prev,
+                                    [s.id]: { ...state, mechanical_tester_id: e.target.value },
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                              >
+                                <option value="">Select Mechanical Tester...</option>
+                                {testers.map((t) => (
+                                  <option key={t.user_id} value={t.user_id}>
+                                    {t.full_name} {t.qualified_tests ? `(${t.qualified_tests})` : `(${t.email})`}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Expected Completion (Optional)
+                            </label>
+                            <input
+                              type="date"
+                              disabled={!canAllocate}
+                              value={state.expected_completion_date}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, expected_completion_date: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Remarks</label>
+                            <input
+                              type="text"
+                              disabled={!canAllocate}
+                              value={state.allotment_remarks}
+                              onChange={(e) =>
+                                setAllocations((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...state, allotment_remarks: e.target.value },
+                                }))
+                              }
+                              placeholder="Allocation remarks / instructions"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Future-stage tracking strip (recorded at later stages) */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                          <div>
+                            Date of Testing: <strong className="text-slate-700">{s.date_of_testing ? formatDateDDMMYYYY(s.date_of_testing) : 'Pending'}</strong>
+                          </div>
+                          <div>
+                            Testing Complete: <strong className="text-slate-700">{s.date_of_testing_complete ? formatDateDDMMYYYY(s.date_of_testing_complete) : 'Pending'}</strong>
+                          </div>
+                          <div>
+                            Test Cert. No./Date: <strong className="text-slate-700">{s.test_certificate_no || 'Pending'}</strong>
+                          </div>
+                          <div>
+                            Sample Disposal: <strong className="text-slate-700">{s.date_of_sample_disposal ? formatDateDDMMYYYY(s.date_of_sample_disposal) : 'Pending'}</strong>
+                          </div>
+                        </div>
+
+                        {/* Previous Allocation History if reassigned */}
+                        {Array.isArray(s.allocation_history) && s.allocation_history.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 space-y-1">
+                            <div className="font-bold text-slate-700">Previous Allocation History:</div>
+                            {s.allocation_history.map((ah, hIdx) => (
+                              <div key={hIdx} className="bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+                                Code: <span className="font-mono">{ah.sample_code_no || '—'}</span> &bull; Chem: <strong>{ah.chemical_tester_name || '—'}</strong> &bull; Mech: <strong>{ah.mechanical_tester_name || '—'}</strong> &bull; By {ah.allotted_by_name}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {canAllocate && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={allocating || testers.length === 0}
+                      onClick={handleAllocateWork}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {allocating ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Calendar className="w-3.5 h-3.5" />}
+                      <span>{request.status === 'assigned' ? 'Update Sample Allotment' : 'Confirm Sample Allotment'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
-
-              <div className="space-y-3">
-                {samples.map((s, idx) => {
-                  const state = allocations[s.id] || {
-                    assigned_tester_id: '',
-                    assignment_date: today,
-                    expected_completion_date: defaultCompletion,
-                    special_instructions: '',
-                  };
-                  return (
-                    <div key={s.id} className="p-3.5 rounded-xl bg-white border border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
-                      <div>
-                        <div className="text-xs font-bold text-slate-900">
-                          #{idx + 1} {s.product_type}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">{s.sample_lab_id || 'Pending Lab ID'}</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">
-                          {s.mechanical_tests.length} Mech, {s.chemical_tests.length} Chem
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Assigned Tester</label>
-                        <select
-                          disabled={!canAllocate}
-                          value={state.assigned_tester_id}
-                          onChange={(e) =>
-                            setAllocations((prev) => ({
-                              ...prev,
-                              [s.id]: { ...state, assigned_tester_id: e.target.value },
-                            }))
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
-                        >
-                          <option value="">Select Tester...</option>
-                          {testers.map((t) => (
-                            <option key={t.user_id} value={t.user_id}>
-                              {t.full_name} ({t.email})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Assignment Date</label>
-                        <input
-                          type="date"
-                          disabled={!canAllocate}
-                          value={state.assignment_date}
-                          onChange={(e) =>
-                            setAllocations((prev) => ({
-                              ...prev,
-                              [s.id]: { ...state, assignment_date: e.target.value },
-                            }))
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Expected Completion</label>
-                        <input
-                          type="date"
-                          disabled={!canAllocate}
-                          value={state.expected_completion_date}
-                          onChange={(e) =>
-                            setAllocations((prev) => ({
-                              ...prev,
-                              [s.id]: { ...state, expected_completion_date: e.target.value },
-                            }))
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Special Instructions</label>
-                        <input
-                          type="text"
-                          disabled={!canAllocate}
-                          value={state.special_instructions}
-                          onChange={(e) =>
-                            setAllocations((prev) => ({
-                              ...prev,
-                              [s.id]: { ...state, special_instructions: e.target.value },
-                            }))
-                          }
-                          placeholder="Optional notes for Tester"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {canAllocate && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={allocating || testers.length === 0}
-                    onClick={handleAllocateWork}
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
-                  >
-                    {allocating ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Calendar className="w-3.5 h-3.5" />}
-                    <span>{request.status === 'assigned' ? 'Update Work Allocation' : 'Confirm Work Allocation'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
 
           {/* Review History */}
           {Array.isArray(request.review_history) && request.review_history.length > 0 && (
@@ -561,3 +734,4 @@ export const FeasibilityReviewModal: React.FC<FeasibilityReviewModalProps> = ({
     </div>
   );
 };
+

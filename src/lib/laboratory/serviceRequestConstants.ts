@@ -112,3 +112,65 @@ export const SERVICE_REQUEST_STATUS_META: Record<
     dotClass: 'bg-emerald-600',
   },
 };
+
+export interface SampleAllocationCheckInput {
+  chemical_tests?: string[];
+  mechanical_tests?: string[];
+  chemical_tester_id?: string | null;
+  mechanical_tester_id?: string | null;
+  assigned_tester_id?: string | null;
+}
+
+export function computeAllocationProgress(samples: SampleAllocationCheckInput[]): {
+  totalRequired: number;
+  completed: number;
+  remainingChemical: number;
+  remainingMechanical: number;
+  isFullyAllocated: boolean;
+  isPartiallyAllocated: boolean;
+} {
+  let totalRequired = 0;
+  let completed = 0;
+  let remainingChemical = 0;
+  let remainingMechanical = 0;
+
+  for (const s of samples) {
+    const hasChem = Array.isArray(s.chemical_tests) && s.chemical_tests.length > 0;
+    const hasMech = Array.isArray(s.mechanical_tests) && s.mechanical_tests.length > 0;
+
+    if (hasChem) {
+      totalRequired++;
+      if (s.chemical_tester_id || s.assigned_tester_id) {
+        completed++;
+      } else {
+        remainingChemical++;
+      }
+    }
+    if (hasMech) {
+      totalRequired++;
+      if (s.mechanical_tester_id || s.assigned_tester_id) {
+        completed++;
+      } else {
+        remainingMechanical++;
+      }
+    }
+  }
+
+  const isFullyAllocated = totalRequired > 0 && completed === totalRequired;
+  const isPartiallyAllocated = completed > 0 && completed < totalRequired;
+
+  return {
+    totalRequired,
+    completed,
+    remainingChemical,
+    remainingMechanical,
+    isFullyAllocated,
+    isPartiallyAllocated,
+  };
+}
+
+export function generateDefaultSampleCode(requestNumber: string, index: number): string {
+  const cleanReq = String(requestNumber || 'REQ').replace(/^REQ-/, 'SC-');
+  return `${cleanReq}-${String(index + 1).padStart(2, '0')}`;
+}
+

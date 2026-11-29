@@ -213,6 +213,18 @@ export type ServiceRequestStatus =
   | 'approved'
   | 'assigned';
 
+export interface SampleAllocationHistoryEntry {
+  sample_code_no?: string | null;
+  chemical_tester_id?: string | null;
+  chemical_tester_name?: string | null;
+  mechanical_tester_id?: string | null;
+  mechanical_tester_name?: string | null;
+  allotted_by_id: string;
+  allotted_by_name: string;
+  allotted_at: string;
+  remarks?: string | null;
+}
+
 export interface LaboratoryRequestSample {
   id: string;
   request_id: string;
@@ -221,6 +233,27 @@ export interface LaboratoryRequestSample {
   sample_quantity_kg?: number | null;
   mechanical_tests: string[];
   chemical_tests: string[];
+  // Sample Allotment fields
+  sample_code_no?: string | null;
+  sample_description?: string | null;
+  given_by?: string | null;
+  date_of_receipt?: string | null;
+  chemical_tester_id?: string | null;
+  chemical_tester_name?: string | null;
+  mechanical_tester_id?: string | null;
+  mechanical_tester_name?: string | null;
+  allotted_by_id?: string | null;
+  allotted_by_name?: string | null;
+  allotted_at?: string | null;
+  allotment_remarks?: string | null;
+  allocation_history?: SampleAllocationHistoryEntry[];
+  // Future-stage fields (optional at allotment)
+  date_of_testing?: string | null;
+  date_of_testing_complete?: string | null;
+  test_certificate_no?: string | null;
+  test_certificate_date?: string | null;
+  date_of_sample_disposal?: string | null;
+  // Work Allocation status & legacy compatibility
   allocation_status: 'unassigned' | 'assigned' | 'in_progress' | 'completed';
   assigned_tester_id?: string | null;
   assigned_tester_name?: string | null;

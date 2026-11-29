@@ -206,3 +206,4 @@ grant execute on function public.ct_create_laboratory_service_request(jsonb, jso
 notify pgrst, 'reload schema';
 
 COMMIT;
+

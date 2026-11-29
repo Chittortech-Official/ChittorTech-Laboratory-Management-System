@@ -14,6 +14,7 @@ import {
 import { LabRole, LaboratoryServiceRequest, UserProfile } from '@/types';
 import {
   CHEMICAL_TEST_OPTIONS,
+  computeAllocationProgress,
   MECHANICAL_TEST_OPTIONS,
   SERVICE_REQUEST_STATUS_META,
 } from '@/lib/laboratory/serviceRequestConstants';
@@ -102,7 +103,12 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   // Assigned samples for Tester's "My Assigned Work"
   const myAssignedSamples = requests.flatMap((req) =>
     (req.samples || [])
-      .filter((s) => s.assigned_tester_id === user?.id)
+      .filter(
+        (s) =>
+          s.chemical_tester_id === user?.id ||
+          s.mechanical_tester_id === user?.id ||
+          s.assigned_tester_id === user?.id
+      )
       .map((s) => ({ request: req, sample: s }))
   );
 
@@ -193,10 +199,23 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                     </div>
                   </td>
                   <td className="py-3.5 px-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                      {meta.label}
-                    </span>
+                    {(() => {
+                      const prog = computeAllocationProgress(samples);
+                      if (r.status === 'approved' && prog.isPartiallyAllocated) {
+                        return (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-indigo-50 text-indigo-800 border-indigo-300">
+                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                            Partially Allotted ({prog.completed}/{prog.totalRequired})
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                          {meta.label}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="font-medium text-slate-800">{r.reviewed_by_name || '—'}</div>
@@ -356,49 +375,89 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="py-3 px-4">Request #</th>
-                    <th className="py-3 px-4">Product &amp; Lab Sample ID</th>
-                    <th className="py-3 px-4">Required Tests</th>
+                    <th className="py-3 px-4">Sample Code &amp; Product</th>
+                    <th className="py-3 px-4">Assigned Category</th>
+                    <th className="py-3 px-4">Requested Testing Parameters</th>
                     <th className="py-3 px-4">Assigned By &amp; Date</th>
-                    <th className="py-3 px-4">Expected Completion</th>
-                    <th className="py-3 px-4">Special Instructions</th>
+                    <th className="py-3 px-4">Status &amp; Remarks</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {myAssignedSamples.map(({ request, sample }) => (
-                    <tr key={sample.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {request.request_number}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">{sample.product_type}</div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          Lab ID: {sample.sample_lab_id || 'Pending'} &bull; {sample.sample_quantity_kg ?? '—'} kg
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 max-w-[300px]">
-                        <div className="text-[11px] text-slate-700">
-                          <strong>Mech:</strong>{' '}
-                          {sample.mechanical_tests.map((k) => MECH_MAP[k] || k).join(', ') || 'None'}
-                        </div>
-                        <div className="text-[11px] text-slate-700 mt-0.5">
-                          <strong>Chem:</strong>{' '}
-                          {sample.chemical_tests.map((k) => CHEM_MAP[k] || k).join(', ') || 'None'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-semibold text-slate-800">{sample.assigned_by_name || 'Technical Manager'}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {sample.assignment_date ? formatDateDDMMYYYY(sample.assignment_date) : '—'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap font-mono font-semibold text-blue-700">
-                        {sample.expected_completion_date ? formatDateDDMMYYYY(sample.expected_completion_date) : '—'}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700">
-                        {sample.special_instructions || '—'}
-                      </td>
-                    </tr>
-                  ))}
+                  {myAssignedSamples.map(({ request, sample }) => {
+                    const isChemAssigned = sample.chemical_tester_id === user?.id;
+                    const isMechAssigned = sample.mechanical_tester_id === user?.id;
+                    const legacyBoth = !isChemAssigned && !isMechAssigned && sample.assigned_tester_id === user?.id;
+                    const showChem = isChemAssigned || (legacyBoth && sample.chemical_tests.length > 0);
+                    const showMech = isMechAssigned || (legacyBoth && sample.mechanical_tests.length > 0);
+
+                    const categoryLabel =
+                      showChem && showMech
+                        ? 'Chemical & Mechanical'
+                        : showChem
+                        ? 'Chemical Testing'
+                        : 'Mechanical Testing';
+
+                    return (
+                      <tr key={sample.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
+                          {request.request_number}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-mono font-bold text-blue-800">
+                            {sample.sample_code_no || sample.sample_lab_id || 'Pending Code'}
+                          </div>
+                          <div className="font-semibold text-slate-900">{sample.product_type}</div>
+                          {sample.sample_description && (
+                            <div className="text-[11px] text-slate-500">{sample.sample_description}</div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                            {categoryLabel}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 max-w-[300px]">
+                          {showMech && (
+                            <div className="text-[11px] text-slate-700">
+                              <strong>Mech:</strong>{' '}
+                              {sample.mechanical_tests.map((k) => MECH_MAP[k] || k).join(', ') || 'None'}
+                            </div>
+                          )}
+                          {showChem && (
+                            <div className="text-[11px] text-slate-700 mt-0.5">
+                              <strong>Chem:</strong>{' '}
+                              {sample.chemical_tests.map((k) => CHEM_MAP[k] || k).join(', ') || 'None'}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="font-semibold text-slate-800">
+                            {sample.allotted_by_name || sample.assigned_by_name || 'Technical Manager'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {sample.allotted_at
+                              ? formatDateDDMMYYYY(sample.allotted_at)
+                              : sample.assignment_date
+                              ? formatDateDDMMYYYY(sample.assignment_date)
+                              : '—'}
+                          </div>
+                          {sample.expected_completion_date && (
+                            <div className="text-[11px] text-blue-700 font-mono">
+                              Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            Assigned
+                          </span>
+                          <div className="text-[11px] text-slate-600 mt-1">
+                            {sample.allotment_remarks || sample.special_instructions || '—'}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -419,3 +478,4 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     </div>
   );
 };
+

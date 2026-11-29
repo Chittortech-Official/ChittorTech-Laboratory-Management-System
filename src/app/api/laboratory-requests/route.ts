@@ -60,18 +60,27 @@ export async function GET(request: Request) {
       }
 
       if (auth.role === 'tester') {
-        const { count } = await supabase
+        const uid = auth.session.sub;
+        const { count, error: cntErr } = await supabase
           .from('laboratory_request_samples')
           .select('id', { count: 'exact', head: true })
-          .eq('assigned_tester_id', auth.session.sub);
-        counts.my_assigned = count || 0;
+          .or(`chemical_tester_id.eq.${uid},mechanical_tester_id.eq.${uid},assigned_tester_id.eq.${uid}`);
+        if (cntErr && cntErr.code === '42703') {
+          const fallback = await supabase
+            .from('laboratory_request_samples')
+            .select('id', { count: 'exact', head: true })
+            .eq('assigned_tester_id', uid);
+          counts.my_assigned = fallback.count || 0;
+        } else {
+          counts.my_assigned = count || 0;
+        }
       }
 
       return noStoreJson({ success: true, counts });
     }
 
-    // Fetch requests, samples, and active testers in parallel
-    const [reqRes, sampleRes, testersRes] = await Promise.all([
+    // Fetch requests, samples, active testers, and staff competency in parallel
+    const [reqRes, sampleRes, testersRes, compRes] = await Promise.all([
       supabase
         .from('laboratory_service_requests')
         .select('*')
@@ -87,6 +96,10 @@ export async function GET(request: Request) {
         .eq('role', 'tester')
         .eq('is_active', true)
         .order('full_name', { ascending: true }),
+      supabase
+        .from('lab_staff_competency')
+        .select('staff_name, qualified_tests, competency_status, valid_until')
+        .eq('competency_status', 'Competent'),
     ]);
 
     if (reqRes.error) {
@@ -126,18 +139,35 @@ export async function GET(request: Request) {
     for (const r of requests) {
       if (r.status in counts) counts[r.status as keyof typeof counts] += 1;
       if (auth.role === 'tester') {
-        counts.my_assigned += (r.samples || []).filter((s: any) => s.assigned_tester_id === auth.session.sub).length;
+        const uid = auth.session.sub;
+        counts.my_assigned += (r.samples || []).filter(
+          (s: any) =>
+            s.chemical_tester_id === uid ||
+            s.mechanical_tester_id === uid ||
+            s.assigned_tester_id === uid
+        ).length;
       }
+    }
+
+    const competencyByName = new Map<string, string>();
+    for (const c of compRes.data || []) {
+      const key = String(c.staff_name || '').trim().toLowerCase();
+      if (key) competencyByName.set(key, c.qualified_tests || 'Competent');
     }
 
     return noStoreJson({
       success: true,
       requests,
-      testers: (testersRes.data || []).map((t: any) => ({
-        user_id: t.user_id,
-        full_name: t.full_name || t.email?.split('@')[0] || 'Tester',
-        email: t.email,
-      })),
+      testers: (testersRes.data || []).map((t: any) => {
+        const fullName = t.full_name || t.email?.split('@')[0] || 'Tester';
+        const compTests = competencyByName.get(fullName.trim().toLowerCase()) || null;
+        return {
+          user_id: t.user_id,
+          full_name: fullName,
+          email: t.email,
+          qualified_tests: compTests,
+        };
+      }),
       counts,
     });
   } catch (err: any) {
@@ -286,3 +316,4 @@ export async function POST(request: Request) {
     return noStoreJson({ success: false, error: err?.message || 'Internal server error' }, { status: 500 });
   }
 }
+
