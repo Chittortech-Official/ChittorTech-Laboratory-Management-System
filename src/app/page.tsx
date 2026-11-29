@@ -408,13 +408,6 @@ function HomePageContent() {
           user={user}
         />
       )}
-
-      {perms.aiAssistant && (
-        <FloatingAiChatbot
-          onOpenKnowledgeCentre={() => handleTabChange('knowledge_centre')}
-          onRequestUpgrade={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
-        />
-      )}
     </DesktopOnlyGuard>
   );
 }

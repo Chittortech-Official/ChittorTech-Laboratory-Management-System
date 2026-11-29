@@ -261,10 +261,8 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             </div>
           </div>
 
-          {/* Recent Records & Quick Nav Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Recent 5 Records (8 cols) */}
-            <div className="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          {/* Recent Records */}
+          <div className="w-full bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Recent Laboratory Test Entries</h3>
@@ -339,118 +337,6 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                   </table>
                 </div>
               )}
-            </div>
-
-            {/* Right: Laboratory Navigation Shortcut Tiles (4 cols) */}
-            <div className="lg:col-span-4 space-y-3">
-              {perms.newEntry && (
-                <div
-                  onClick={() => setActiveTab('new_entry')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
-                      <PlusCircle className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">New Laboratory Entry</h4>
-                      <p className="text-[11px] text-slate-500">Record 9 oxide parameters</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-
-              {perms.analytics && (
-                <div
-                  onClick={() => setActiveTab('analytics')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                      <BarChart3 className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Quality Analytics</h4>
-                      <p className="text-[11px] text-slate-500">Trend curves & statistics</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-
-              {perms.reports && (
-                <div
-                  onClick={() => setActiveTab('reports')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Reports & Downloads</h4>
-                      <p className="text-[11px] text-slate-500">A4 PDF, CSV, Excel (XLSX)</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-
-              {!perms.newEntry && perms.previousRecords && (
-                <div
-                  onClick={() => setActiveTab('previous_records')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-slate-100 text-slate-700">
-                      <Database className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Previous Records</h4>
-                      <p className="text-[11px] text-slate-500">View authorized test batches</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-
-              {!perms.analytics && perms.knowledgeCentre && (
-                <div
-                  onClick={() => setActiveTab('knowledge_centre')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                      <BookOpen className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Knowledge &amp; Compliance</h4>
-                      <p className="text-[11px] text-slate-500">Standards, SOPs &amp; guides</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-
-              {perms.administration && (
-                <div
-                  onClick={() => setActiveTab('administration')}
-                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
-                      <Shield className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Administration</h4>
-                      <p className="text-[11px] text-slate-500">Account requests & user roles</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )}
