@@ -485,6 +485,9 @@ export function computeApprovalCounts(
     legacy: 0,
     total_submitted: 0,
     attention_count: 0,
+    historical_returns: 0,
+    historical_tech_reviewed: 0,
+    total_revisions_submitted: 0,
   };
 
   for (const r of records) {
@@ -507,4 +510,63 @@ export function computeApprovalCounts(
   }
 
   return counts;
+}
+
+export interface MinimalApprovalEvent {
+  record_id: string;
+  revision_number?: number | null;
+  event_type: string;
+}
+
+export interface HistoricalMetricsResult {
+  historical_returns: number;
+  historical_tech_reviewed: number;
+  total_revisions_submitted: number;
+  returnedRecordIds: Set<string>;
+  techApprovedRecordIds: Set<string>;
+  returnCountByRecord: Record<string, number>;
+}
+
+/**
+ * Computes deduplicated historical activity counters from laboratory_approval_events.
+ * Deduplicates by (record_id, revision_number) so multiple events in the same revision never double-count.
+ */
+export function computeHistoricalMetrics(
+  authorizedRecordIds: Set<string>,
+  events: MinimalApprovalEvent[]
+): HistoricalMetricsResult {
+  const returnRevKeys = new Set<string>();
+  const techApprovedRevKeys = new Set<string>();
+  const submittedRevKeys = new Set<string>();
+  const returnedRecordIds = new Set<string>();
+  const techApprovedRecordIds = new Set<string>();
+  const returnCountByRecord: Record<string, number> = {};
+
+  for (const evt of events) {
+    if (!authorizedRecordIds.has(evt.record_id)) continue;
+    const rev = Number(evt.revision_number ?? 1);
+    const revKey = `${evt.record_id}::${rev}`;
+
+    if (evt.event_type === 'TECH_RETURNED' || evt.event_type === 'QA_RETURNED') {
+      if (!returnRevKeys.has(revKey)) {
+        returnRevKeys.add(revKey);
+        returnedRecordIds.add(evt.record_id);
+        returnCountByRecord[evt.record_id] = (returnCountByRecord[evt.record_id] || 0) + 1;
+      }
+    } else if (evt.event_type === 'TECH_APPROVED') {
+      techApprovedRevKeys.add(revKey);
+      techApprovedRecordIds.add(evt.record_id);
+    } else if (evt.event_type === 'SUBMITTED' || evt.event_type === 'RESUBMITTED') {
+      submittedRevKeys.add(revKey);
+    }
+  }
+
+  return {
+    historical_returns: returnRevKeys.size,
+    historical_tech_reviewed: techApprovedRevKeys.size,
+    total_revisions_submitted: submittedRevKeys.size,
+    returnedRecordIds,
+    techApprovedRecordIds,
+    returnCountByRecord,
+  };
 }

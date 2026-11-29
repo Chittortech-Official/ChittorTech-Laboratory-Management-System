@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
-import { computeApprovalCounts, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
+import {
+  computeApprovalCounts,
+  computeHistoricalMetrics,
+  normalizeWorkflowStatus,
+} from '@/lib/laboratory/approvalWorkflow';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -104,13 +108,41 @@ export async function GET(request: Request) {
 
     const counts = computeApprovalCounts(activeRecords, auth.role);
 
+    // Fetch lightweight historical approval event metadata for authorized records
+    const authorizedIds = new Set<string>(activeRecords.map((r: any) => String(r.id)));
+    if (authorizedIds.size > 0) {
+      const { data: evtRows, error: evtErr } = await supabase
+        .from('laboratory_approval_events')
+        .select('record_id, revision_number, event_type')
+        .in('record_id', Array.from(authorizedIds));
+
+      if (!evtErr && Array.isArray(evtRows)) {
+        const hist = computeHistoricalMetrics(authorizedIds, evtRows);
+        counts.historical_returns = hist.historical_returns;
+        counts.historical_tech_reviewed = hist.historical_tech_reviewed;
+        counts.total_revisions_submitted = hist.total_revisions_submitted;
+
+        if (!summaryOnly) {
+          for (const rec of activeRecords) {
+            rec.has_historical_return = hist.returnedRecordIds.has(rec.id);
+            rec.has_historical_tech_approved = hist.techApprovedRecordIds.has(rec.id);
+            rec.historical_return_count = hist.returnCountByRecord[rec.id] || 0;
+          }
+        }
+      }
+    }
+
     if (summaryOnly) {
       return NextResponse.json({ success: true, counts });
     }
 
     const filteredRecords =
       statusFilter && statusFilter !== 'all'
-        ? activeRecords.filter((r: any) => r.workflow_status === statusFilter)
+        ? activeRecords.filter((r: any) => {
+            if (statusFilter === 'historical_returns') return r.has_historical_return === true;
+            if (statusFilter === 'historical_tech_reviewed') return r.has_historical_tech_approved === true;
+            return r.workflow_status === statusFilter;
+          })
         : activeRecords;
 
     return NextResponse.json({

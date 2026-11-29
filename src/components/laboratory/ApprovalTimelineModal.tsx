@@ -66,6 +66,27 @@ function formatRoleLabel(role?: string | null): string {
   return role || 'QA Personnel';
 }
 
+function formatStatusLabel(status?: string | null): string {
+  if (!status) return 'New';
+  const map: Record<string, string> = {
+    draft: 'Draft',
+    pending_technical_review: 'Pending Technical Review',
+    pending_qa_approval: 'Pending QA Approval',
+    returned_for_correction: 'Returned for Correction',
+    finalized: 'Finalized & Locked',
+    legacy: 'Legacy Record',
+  };
+  return map[status] || status;
+}
+
+function extractChemicalSnapshot(snapshot?: Record<string, any> | null): Record<string, any> | null {
+  if (!snapshot) return null;
+  if (snapshot.chemical && typeof snapshot.chemical === 'object') {
+    return snapshot.chemical;
+  }
+  return snapshot;
+}
+
 export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   record,
   userRole,
@@ -79,6 +100,7 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [remarks, setRemarks] = useState('');
   const [processingAction, setProcessingAction] = useState<ApprovalAction | null>(null);
+  const [expandedSnapshotId, setExpandedSnapshotId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{
     action: ApprovalAction;
     title: string;
@@ -377,28 +399,81 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
                     label: evt.event_type,
                     color: 'bg-slate-100 text-slate-700 border-slate-200',
                   };
+                  const chemSnap = extractChemicalSnapshot(evt.snapshot);
+                  const isSnapOpen = expandedSnapshotId === evt.id;
+
                   return (
-                    <div key={evt.id} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.color}`}>
-                            {meta.label}
-                          </span>
-                          <span className="text-[11px] font-mono text-slate-500">Rev {evt.revision_number}</span>
+                    <div key={evt.id} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.color}`}>
+                              {meta.label}
+                            </span>
+                            <span className="text-[11px] font-mono font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                              Rev {evt.revision_number}
+                            </span>
+                            {(evt.application_ref || record.application_ref) && (
+                              <span className="text-[11px] font-mono text-slate-500">
+                                {evt.application_ref || record.application_ref}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-700 flex flex-wrap items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-slate-400" />
+                            <strong>{evt.actor_name}</strong> ({formatRoleLabel(evt.actor_role)})
+                            <span className="text-slate-400">&bull;</span>
+                            <span className="text-[11px] text-slate-600">
+                              {formatStatusLabel(evt.previous_status)} &rarr; <strong>{formatStatusLabel(evt.new_status)}</strong>
+                            </span>
+                          </div>
+                          {evt.remarks && (
+                            <p className="text-xs text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">
+                              &ldquo;{evt.remarks}&rdquo;
+                            </p>
+                          )}
                         </div>
-                        <div className="text-xs text-slate-700 flex items-center gap-1.5">
-                          <User className="w-3.5 h-3.5 text-slate-400" />
-                          <strong>{evt.actor_name}</strong> ({formatRoleLabel(evt.actor_role)})
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0">
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            {formatDateTimeIST(evt.created_at)}
+                          </div>
+                          {chemSnap && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSnapshotId(isSnapOpen ? null : evt.id)}
+                              className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline"
+                            >
+                              {isSnapOpen ? 'Hide Rev Snapshot' : `View Rev ${evt.revision_number} Snapshot`}
+                            </button>
+                          )}
                         </div>
-                        {evt.remarks && (
-                          <p className="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-100">
-                            &ldquo;{evt.remarks}&rdquo;
-                          </p>
-                        )}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono shrink-0">
-                        {formatDateTimeIST(evt.created_at)}
-                      </div>
+
+                      {isSnapOpen && chemSnap && (
+                        <div className="pt-2 border-t border-slate-100 bg-slate-50/70 rounded-lg p-2.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                            Historical Measurement Snapshot (Read-Only &bull; Rev {evt.revision_number})
+                          </div>
+                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px]">
+                            {CHEMICAL_PARAMETERS.map((p) => {
+                              const v = chemSnap[p.key];
+                              return (
+                                <div key={p.key} className="bg-white px-2 py-1 rounded border border-slate-200">
+                                  <span className="text-slate-500">{p.symbol}: </span>
+                                  <span className="font-mono font-bold text-slate-800">
+                                    {v !== null && v !== undefined ? Number(v).toFixed(p.decimals) : '—'}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {chemSnap.notes && (
+                            <div className="text-[11px] text-slate-600 mt-1.5">
+                              <strong>Notes:</strong> {chemSnap.notes}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -95,6 +95,16 @@ export interface ApprovalCounts {
   legacy: number;
   total_submitted: number;
   attention_count: number;
+  // Historical activity counters (deduplicated by (record_id, revision_number))
+  historical_returns: number;
+  historical_tech_reviewed: number;
+  total_revisions_submitted: number;
+}
+
+export interface LaboratoryRecordWithHistory extends LaboratoryRecord {
+  has_historical_return?: boolean;
+  has_historical_tech_approved?: boolean;
+  historical_return_count?: number;
 }
 
 /**

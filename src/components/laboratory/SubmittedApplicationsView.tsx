@@ -13,7 +13,7 @@ import {
   FilePlus,
   Send,
 } from 'lucide-react';
-import { ApprovalCounts, LaboratoryRecord, WorkflowStatus } from '@/types';
+import { ApprovalCounts, LaboratoryRecord, LaboratoryRecordWithHistory } from '@/types';
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
@@ -25,7 +25,14 @@ interface SubmittedApplicationsViewProps {
   onCountsUpdated?: (counts: ApprovalCounts) => void;
 }
 
-type TesterFilter = 'all' | 'draft' | 'pending_technical_review' | 'pending_qa_approval' | 'returned_for_correction' | 'finalized';
+type TesterFilter =
+  | 'all'
+  | 'draft'
+  | 'pending_technical_review'
+  | 'pending_qa_approval'
+  | 'returned_for_correction'
+  | 'historical_returns'
+  | 'finalized';
 
 function formatIST(iso?: string | null): string {
   if (!iso) return '—';
@@ -48,7 +55,7 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   onEditRecord,
   onCountsUpdated,
 }) => {
-  const [records, setRecords] = useState<LaboratoryRecord[]>([]);
+  const [records, setRecords] = useState<LaboratoryRecordWithHistory[]>([]);
   const [counts, setCounts] = useState<ApprovalCounts>({
     draft: 0,
     pending_technical_review: 0,
@@ -58,6 +65,9 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     legacy: 0,
     total_submitted: 0,
     attention_count: 0,
+    historical_returns: 0,
+    historical_tech_reviewed: 0,
+    total_revisions_submitted: 0,
   });
   const [filter, setFilter] = useState<TesterFilter>('all');
   const [loading, setLoading] = useState(true);
@@ -91,16 +101,21 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   }, [loadApplications]);
 
   const filtered = records.filter((r) => {
+    if (filter === 'all') return true;
+    if (filter === 'historical_returns') return r.has_historical_return === true;
     const st = normalizeWorkflowStatus(r);
-    return filter === 'all' ? true : st === filter;
+    return st === filter;
   });
+
+  const historicalReturnedAppsCount = records.filter((r) => r.has_historical_return === true).length;
 
   const filterTabs: { id: TesterFilter; label: string; count: number }[] = [
     { id: 'all', label: 'All Applications', count: records.length },
     { id: 'draft', label: 'My Drafts', count: counts.draft },
     { id: 'pending_technical_review', label: 'Pending Tech Review', count: counts.pending_technical_review },
     { id: 'pending_qa_approval', label: 'Pending QA Approval', count: counts.pending_qa_approval },
-    { id: 'returned_for_correction', label: 'Returned for Correction', count: counts.returned_for_correction },
+    { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
+    { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnedAppsCount },
     { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
   ];
 
@@ -155,11 +170,11 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
         </div>
       )}
 
-      {/* Database-Driven Summary Counters */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      {/* Database-Driven Summary Counters (Current + Historical) */}
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase text-slate-500">Submitted</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">{counts.total_submitted}</div>
+          <div className="text-[11px] font-bold uppercase text-slate-500">Submitted Revisions</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{counts.total_revisions_submitted || counts.total_submitted}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-2xs">
           <div className="text-[11px] font-bold uppercase text-amber-700">Pending Tech</div>
@@ -170,8 +185,12 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
           <div className="text-2xl font-bold text-blue-800 mt-1">{counts.pending_qa_approval}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase text-rose-700">Returned</div>
+          <div className="text-[11px] font-bold uppercase text-rose-700">Currently Returned</div>
           <div className="text-2xl font-bold text-rose-800 mt-1">{counts.returned_for_correction}</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-orange-200 shadow-2xs">
+          <div className="text-[11px] font-bold uppercase text-orange-700">Historical Returns</div>
+          <div className="text-2xl font-bold text-orange-800 mt-1">{counts.historical_returns}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-2xs">
           <div className="text-[11px] font-bold uppercase text-emerald-700">Finalized</div>
@@ -292,7 +311,7 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            View Details
+                            View History
                           </button>
                           {(isReturned || isDraft) && (
                             <button

@@ -10,7 +10,7 @@ import {
   Clock,
   AlertTriangle,
 } from 'lucide-react';
-import { ApprovalCounts, LabRole, LaboratoryRecord } from '@/types';
+import { ApprovalCounts, LabRole, LaboratoryRecord, LaboratoryRecordWithHistory } from '@/types';
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
@@ -24,7 +24,9 @@ interface LaboratoryApprovalsViewProps {
 type ManagerFilter =
   | 'pending_technical_review'
   | 'pending_qa_approval'
+  | 'historical_tech_reviewed'
   | 'returned_for_correction'
+  | 'historical_returns'
   | 'finalized'
   | 'all';
 
@@ -51,7 +53,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
   const isTechManager = userRole === 'technical_manager';
   const isQaManager = userRole === 'qa_manager';
 
-  const [records, setRecords] = useState<LaboratoryRecord[]>([]);
+  const [records, setRecords] = useState<LaboratoryRecordWithHistory[]>([]);
   const [counts, setCounts] = useState<ApprovalCounts>({
     draft: 0,
     pending_technical_review: 0,
@@ -61,6 +63,9 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
     legacy: 0,
     total_submitted: 0,
     attention_count: 0,
+    historical_returns: 0,
+    historical_tech_reviewed: 0,
+    total_revisions_submitted: 0,
   });
   const [filter, setFilter] = useState<ManagerFilter>(
     isQaManager ? 'pending_qa_approval' : 'pending_technical_review'
@@ -96,22 +101,30 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
   }, [loadApprovals]);
 
   const filtered = records.filter((r) => {
+    if (filter === 'all') return true;
+    if (filter === 'historical_returns') return r.has_historical_return === true;
+    if (filter === 'historical_tech_reviewed') return r.has_historical_tech_approved === true;
     const st = normalizeWorkflowStatus(r);
-    return filter === 'all' ? true : st === filter;
+    return st === filter;
   });
+
+  const historicalReturnAppsCount = records.filter((r) => r.has_historical_return === true).length;
+  const historicalTechReviewedAppsCount = records.filter((r) => r.has_historical_tech_approved === true).length;
 
   const tabs: { id: ManagerFilter; label: string; count: number }[] = isTechManager
     ? [
         { id: 'pending_technical_review', label: 'Pending Technical Review', count: counts.pending_technical_review },
-        { id: 'pending_qa_approval', label: 'Reviewed & Forwarded to QA', count: counts.pending_qa_approval },
-        { id: 'returned_for_correction', label: 'Returned Records', count: counts.returned_for_correction },
+        { id: 'historical_tech_reviewed', label: 'Reviewed & Forwarded (All)', count: historicalTechReviewedAppsCount },
+        { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
+        { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnAppsCount },
         { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
         { id: 'all', label: 'All Submissions', count: records.length },
       ]
     : [
         { id: 'pending_qa_approval', label: 'Pending QA Approval', count: counts.pending_qa_approval },
         { id: 'pending_technical_review', label: 'Pending Tech Review (Read-Only)', count: counts.pending_technical_review },
-        { id: 'returned_for_correction', label: 'Returned Records', count: counts.returned_for_correction },
+        { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
+        { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnAppsCount },
         { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
         { id: 'all', label: 'All Submissions', count: records.length },
       ];
@@ -144,19 +157,27 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
         </button>
       </div>
 
-      {/* Queue Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Queue Summary Cards (Current + Historical) */}
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase text-amber-700">Pending Tech Review</div>
+          <div className="text-[11px] font-bold uppercase text-amber-700">Pending Tech</div>
           <div className="text-2xl font-bold text-amber-800 mt-1">{counts.pending_technical_review}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-blue-200 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase text-blue-700">Pending QA Approval</div>
+          <div className="text-[11px] font-bold uppercase text-blue-700">Pending QA</div>
           <div className="text-2xl font-bold text-blue-800 mt-1">{counts.pending_qa_approval}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase text-rose-700">Returned</div>
+          <div className="text-[11px] font-bold uppercase text-rose-700">Currently Returned</div>
           <div className="text-2xl font-bold text-rose-800 mt-1">{counts.returned_for_correction}</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-orange-200 shadow-2xs">
+          <div className="text-[11px] font-bold uppercase text-orange-700">Historical Returns</div>
+          <div className="text-2xl font-bold text-orange-800 mt-1">{counts.historical_returns}</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-2xs">
+          <div className="text-[11px] font-bold uppercase text-indigo-700">Tech Approved Revs</div>
+          <div className="text-2xl font-bold text-indigo-800 mt-1">{counts.historical_tech_reviewed}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-2xs">
           <div className="text-[11px] font-bold uppercase text-emerald-700">Finalized &amp; Locked</div>
@@ -265,7 +286,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
                           }`}
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          {needsAction ? 'Inspect & Review' : 'View Details'}
+                          {needsAction ? 'Inspect & Review' : 'View History'}
                         </button>
                       </td>
                     </tr>
