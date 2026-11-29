@@ -329,3 +329,4 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     </div>
   );
 };
+

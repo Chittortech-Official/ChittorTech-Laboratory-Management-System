@@ -4,27 +4,29 @@
 --
 -- IMPORTANT:
 -- - Additive, idempotent, transactional. Preserves 100% of historical records.
--- - Marks pre-existing records (created before Step 4 migration) as 'legacy'
---   so they are never misrepresented as having passed 3-level QA approval.
--- - Enforces finalized record locking at the database trigger level.
--- - Does NOT create or modify RLS policies.
+-- - Marks pre-existing Chemical, Mechanical, and Coal records as 'legacy'
+--   ONLY on initial Step 4 migration (safe to re-run without affecting drafts).
+-- - Enforces finalized record locking at the database trigger level across
+--   laboratory_records, mechanical_test_records, and coal_test_records.
+-- - Validates actor existence, active status, and authoritative DB role inside
+--   the atomic workflow RPC, and records approval events + audit logs atomically.
+-- - Does NOT create new RLS policies.
 -- - Execute manually in Supabase SQL Editor ONLY after founder authorization.
 -- ==============================================================================
 
 BEGIN;
 
--- 1. Extend public.laboratory_records with Three-Level Approval columns
+-- 1. Extend public.laboratory_records, mechanical_test_records, coal_test_records
 do $$
 declare
-  v_had_workflow_col boolean;
+  v_had_chem_wf boolean;
+  v_had_mech_wf boolean;
+  v_had_coal_wf boolean;
 begin
   select exists (
-    select 1
-    from information_schema.columns
-    where table_schema = 'public'
-      and table_name = 'laboratory_records'
-      and column_name = 'workflow_status'
-  ) into v_had_workflow_col;
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'laboratory_records' and column_name = 'workflow_status'
+  ) into v_had_chem_wf;
 
   alter table public.laboratory_records
     add column if not exists workflow_status text not null default 'draft',
@@ -51,12 +53,48 @@ begin
     add column if not exists finalized_at timestamp with time zone,
     add column if not exists is_locked boolean not null default false;
 
-  -- Mark pre-existing records as 'legacy' only on initial Step 4 migration
-  if not v_had_workflow_col then
+  if not v_had_chem_wf then
     update public.laboratory_records
     set workflow_status = 'legacy'
-    where workflow_status = 'draft'
-      and submitted_at is null;
+    where workflow_status = 'draft' and submitted_at is null;
+  end if;
+
+  if to_regclass('public.mechanical_test_records') is not null then
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'mechanical_test_records' and column_name = 'workflow_status'
+    ) into v_had_mech_wf;
+
+    alter table public.mechanical_test_records
+      add column if not exists workflow_status text not null default 'draft',
+      add column if not exists revision_number integer not null default 1,
+      add column if not exists finalized_at timestamp with time zone,
+      add column if not exists is_locked boolean not null default false;
+
+    if not v_had_mech_wf then
+      update public.mechanical_test_records
+      set workflow_status = 'legacy'
+      where workflow_status = 'draft';
+    end if;
+  end if;
+
+  if to_regclass('public.coal_test_records') is not null then
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'coal_test_records' and column_name = 'workflow_status'
+    ) into v_had_coal_wf;
+
+    alter table public.coal_test_records
+      add column if not exists workflow_status text not null default 'draft',
+      add column if not exists revision_number integer not null default 1,
+      add column if not exists finalized_at timestamp with time zone,
+      add column if not exists is_locked boolean not null default false;
+
+    if not v_had_coal_wf then
+      update public.coal_test_records
+      set workflow_status = 'legacy'
+      where workflow_status = 'draft';
+    end if;
   end if;
 end $$;
 
@@ -132,10 +170,12 @@ create index if not exists idx_lab_approval_events_record_created
 create index if not exists idx_lab_approval_events_actor
   on public.laboratory_approval_events (actor_id);
 
+-- Default-deny PostgREST access for anon/authenticated (no new RLS policies created)
+alter table public.laboratory_approval_events enable row level security;
 revoke all on public.laboratory_approval_events from public, anon, authenticated;
 grant select, insert on public.laboratory_approval_events to service_role;
 
--- 3. Database-Level Finalized Record Locking Trigger
+-- 3. Database-Level Finalized Record Locking Trigger (Chemical, Mechanical, Coal)
 create or replace function public.ct_protect_finalized_lab_record()
 returns trigger
 language plpgsql
@@ -163,6 +203,23 @@ drop trigger if exists trg_protect_finalized_lab_record on public.laboratory_rec
 create trigger trg_protect_finalized_lab_record
   before update or delete on public.laboratory_records
   for each row execute function public.ct_protect_finalized_lab_record();
+
+do $$
+begin
+  if to_regclass('public.mechanical_test_records') is not null then
+    drop trigger if exists trg_protect_finalized_mech_record on public.mechanical_test_records;
+    create trigger trg_protect_finalized_mech_record
+      before update or delete on public.mechanical_test_records
+      for each row execute function public.ct_protect_finalized_lab_record();
+  end if;
+
+  if to_regclass('public.coal_test_records') is not null then
+    drop trigger if exists trg_protect_finalized_coal_record on public.coal_test_records;
+    create trigger trg_protect_finalized_coal_record
+      before update or delete on public.coal_test_records
+      for each row execute function public.ct_protect_finalized_lab_record();
+  end if;
+end $$;
 
 -- 4. Extend laboratory_audit_logs action CHECK constraint for Step 4 events
 do $$
@@ -201,7 +258,11 @@ begin
   execute v_sql;
 end $$;
 
--- 5. Atomic Workflow State-Transition RPC (Concurrency-safe via FOR UPDATE)
+-- 5. Atomic Workflow State-Transition RPC
+--    Validates actor identity, active status & authoritative DB role from user_role_assignments,
+--    locks row via FOR UPDATE, updates chemical/mechanical status, and atomically writes
+--    both laboratory_approval_events and laboratory_audit_logs in the same transaction.
+drop function if exists public.ct_transition_lab_record_workflow(uuid, text, text, text, text, text, integer, text);
 create or replace function public.ct_transition_lab_record_workflow(
   p_record_id uuid,
   p_action text,
@@ -210,7 +271,8 @@ create or replace function public.ct_transition_lab_record_workflow(
   p_actor_role text,
   p_expected_status text default null,
   p_expected_revision integer default null,
-  p_remarks text default null
+  p_remarks text default null,
+  p_actor_email text default null
 )
 returns jsonb
 language plpgsql
@@ -219,14 +281,35 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_now timestamp with time zone := now();
+  v_db_role text;
+  v_db_active boolean;
   v_rec public.laboratory_records%rowtype;
   v_updated public.laboratory_records%rowtype;
   v_next_status text;
   v_next_revision integer;
   v_event_type text;
+  v_audit_action text;
   v_app_ref text;
   v_clean_remarks text := nullif(trim(coalesce(p_remarks, '')), '');
 begin
+  -- Verify acting user identity, active status, and authoritative role inside trusted DB path
+  select role, is_active
+  into v_db_role, v_db_active
+  from public.user_role_assignments
+  where user_id = p_actor_id;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'UNAUTHORIZED_ACTOR', 'error', 'Acting user does not have an authoritative role assignment.');
+  end if;
+
+  if v_db_active is distinct from true then
+    return jsonb_build_object('ok', false, 'code', 'ACCOUNT_DEACTIVATED', 'error', 'Deactivated users cannot perform laboratory workflow actions.');
+  end if;
+
+  if p_actor_role is not null and v_db_role <> p_actor_role then
+    return jsonb_build_object('ok', false, 'code', 'ROLE_MISMATCH', 'error', 'Acting role does not match current authoritative database role.');
+  end if;
+
   -- Lock target row to prevent concurrent conflicting transitions
   select * into v_rec
   from public.laboratory_records
@@ -268,7 +351,7 @@ begin
   );
 
   if p_action = 'submit' then
-    if p_actor_role <> 'tester' or v_rec.user_id <> p_actor_id then
+    if v_db_role <> 'tester' or v_rec.user_id <> p_actor_id then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only the owning Tester can submit this draft.');
     end if;
     if v_rec.workflow_status <> 'draft' then
@@ -277,6 +360,7 @@ begin
 
     v_next_status := 'pending_technical_review';
     v_event_type := 'SUBMITTED';
+    v_audit_action := 'RECORD_SUBMITTED';
 
     update public.laboratory_records
     set
@@ -292,7 +376,7 @@ begin
     returning * into v_updated;
 
   elsif p_action = 'resubmit' then
-    if p_actor_role <> 'tester' or v_rec.user_id <> p_actor_id then
+    if v_db_role <> 'tester' or v_rec.user_id <> p_actor_id then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only the owning Tester can resubmit this returned record.');
     end if;
     if v_rec.workflow_status <> 'returned_for_correction' then
@@ -302,6 +386,7 @@ begin
     v_next_status := 'pending_technical_review';
     v_next_revision := v_rec.revision_number + 1;
     v_event_type := 'RESUBMITTED';
+    v_audit_action := 'RECORD_RESUBMITTED';
 
     update public.laboratory_records
     set
@@ -311,7 +396,6 @@ begin
       submitted_by_id = p_actor_id,
       submitted_by_name = p_actor_name,
       submitted_at = v_now,
-      -- Invalidate prior revision approvals so record passes both levels again
       tech_approved_revision = null,
       qa_approved_revision = null,
       updated_at = v_now
@@ -319,7 +403,7 @@ begin
     returning * into v_updated;
 
   elsif p_action = 'tech_approve' then
-    if p_actor_role <> 'technical_manager' then
+    if v_db_role <> 'technical_manager' then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only Technical Managers can perform technical approval.');
     end if;
     if v_rec.user_id = p_actor_id then
@@ -331,6 +415,7 @@ begin
 
     v_next_status := 'pending_qa_approval';
     v_event_type := 'TECH_APPROVED';
+    v_audit_action := 'TECH_APPROVED';
 
     update public.laboratory_records
     set
@@ -345,7 +430,7 @@ begin
     returning * into v_updated;
 
   elsif p_action = 'tech_return' then
-    if p_actor_role <> 'technical_manager' then
+    if v_db_role <> 'technical_manager' then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only Technical Managers can return records at technical review.');
     end if;
     if v_rec.workflow_status <> 'pending_technical_review' then
@@ -357,6 +442,7 @@ begin
 
     v_next_status := 'returned_for_correction';
     v_event_type := 'TECH_RETURNED';
+    v_audit_action := 'TECH_RETURNED';
 
     update public.laboratory_records
     set
@@ -369,7 +455,7 @@ begin
       qa_approved_revision = null,
       returned_by_id = p_actor_id,
       returned_by_name = p_actor_name,
-      returned_by_role = p_actor_role,
+      returned_by_role = v_db_role,
       returned_at = v_now,
       return_remarks = v_clean_remarks,
       updated_at = v_now
@@ -377,7 +463,7 @@ begin
     returning * into v_updated;
 
   elsif p_action = 'qa_approve' then
-    if p_actor_role <> 'qa_manager' then
+    if v_db_role <> 'qa_manager' then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only QA Managers can perform final approval.');
     end if;
     if v_rec.user_id = p_actor_id then
@@ -395,6 +481,7 @@ begin
 
     v_next_status := 'finalized';
     v_event_type := 'FINALIZED_LOCKED';
+    v_audit_action := 'RECORD_FINALIZED';
 
     update public.laboratory_records
     set
@@ -411,7 +498,7 @@ begin
     returning * into v_updated;
 
   elsif p_action = 'qa_return' then
-    if p_actor_role <> 'qa_manager' then
+    if v_db_role <> 'qa_manager' then
       return jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'error', 'Only QA Managers can return records at final approval.');
     end if;
     if v_rec.workflow_status <> 'pending_qa_approval' then
@@ -423,6 +510,7 @@ begin
 
     v_next_status := 'returned_for_correction';
     v_event_type := 'QA_RETURNED';
+    v_audit_action := 'QA_RETURNED';
 
     update public.laboratory_records
     set
@@ -435,7 +523,7 @@ begin
       qa_approved_revision = null,
       returned_by_id = p_actor_id,
       returned_by_name = p_actor_name,
-      returned_by_role = p_actor_role,
+      returned_by_role = v_db_role,
       returned_at = v_now,
       return_remarks = v_clean_remarks,
       updated_at = v_now
@@ -444,6 +532,23 @@ begin
 
   else
     return jsonb_build_object('ok', false, 'code', 'UNKNOWN_ACTION', 'error', 'Unsupported workflow transition action.');
+  end if;
+
+  -- Synchronize matching mechanical_test_records (same user, date, category) if non-legacy & unlocked
+  if to_regclass('public.mechanical_test_records') is not null then
+    update public.mechanical_test_records
+    set
+      workflow_status = v_next_status,
+      revision_number = v_next_revision,
+      finalized_at = case when v_next_status = 'finalized' then v_now else finalized_at end,
+      is_locked = (v_next_status = 'finalized'),
+      updated_at = v_now
+    where user_id = v_rec.user_id
+      and test_date = v_rec.test_date
+      and category = v_rec.category
+      and is_deleted = false
+      and is_locked = false
+      and workflow_status <> 'legacy';
   end if;
 
   -- Append immutable approval event with measurement snapshot
@@ -469,13 +574,44 @@ begin
     v_event_type,
     p_actor_id,
     p_actor_name,
-    p_actor_role,
+    v_db_role,
     v_rec.workflow_status,
     v_next_status,
     v_clean_remarks,
     to_jsonb(v_updated),
     v_now
   );
+
+  -- Append immutable NABL audit log atomically in the same transaction
+  if to_regclass('public.laboratory_audit_logs') is not null then
+    insert into public.laboratory_audit_logs (
+      record_id,
+      sample_id,
+      action,
+      actor_role,
+      changed_by_id,
+      changed_by_name,
+      changed_by_email,
+      old_values,
+      new_values,
+      changed_fields,
+      reason,
+      created_at
+    ) values (
+      v_updated.id,
+      v_updated.sample_id,
+      v_audit_action,
+      v_db_role,
+      p_actor_id,
+      p_actor_name,
+      p_actor_email,
+      jsonb_build_object('workflow_status', v_rec.workflow_status, 'revision_number', v_rec.revision_number),
+      jsonb_build_object('workflow_status', v_updated.workflow_status, 'revision_number', v_updated.revision_number, 'is_locked', v_updated.is_locked),
+      null,
+      coalesce(v_clean_remarks, 'Workflow transition: ' || p_action),
+      v_now
+    );
+  end if;
 
   return jsonb_build_object(
     'ok', true,
@@ -487,8 +623,8 @@ begin
 end;
 $$;
 
-revoke all on function public.ct_transition_lab_record_workflow(uuid, text, text, text, text, text, integer, text) from public, anon, authenticated;
-grant execute on function public.ct_transition_lab_record_workflow(uuid, text, text, text, text, text, integer, text) to service_role;
+revoke all on function public.ct_transition_lab_record_workflow(uuid, text, text, text, text, text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.ct_transition_lab_record_workflow(uuid, text, text, text, text, text, integer, text, text) to service_role;
 
 notify pgrst, 'reload schema';
 

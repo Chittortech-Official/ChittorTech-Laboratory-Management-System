@@ -345,7 +345,7 @@ export async function POST(request: Request) {
 
       const { data: existingMech, error: mechLookupErr } = await supabase
         .from('mechanical_test_records')
-        .select('id')
+        .select('*')
         .eq('user_id', user_id)
         .eq('test_date', test_date)
         .eq('category', m.category)
@@ -357,10 +357,29 @@ export async function POST(request: Request) {
       }
 
       if (existingMech) {
-        const { error } = await supabase.from('mechanical_test_records').update(payload).eq('id', existingMech.id);
+        const mechPerm = canEditOrDeleteLabRecord(existingMech, user_id, auth.role, 'edit');
+        if (!mechPerm.allowed) {
+          warnings.push(`Mechanical (${m.category}): ${mechPerm.error}`);
+          continue;
+        }
+        const { error } = await supabase
+          .from('mechanical_test_records')
+          .update({
+            ...payload,
+            ...(isSubmitting ? { workflow_status: 'pending_technical_review' } : {}),
+          })
+          .eq('id', existingMech.id);
         if (!error) savedMechCount++;
       } else {
-        const { error } = await supabase.from('mechanical_test_records').insert([payload]);
+        const { error } = await supabase
+          .from('mechanical_test_records')
+          .insert([
+            {
+              ...payload,
+              workflow_status: isSubmitting ? 'pending_technical_review' : 'draft',
+              revision_number: 1,
+            },
+          ]);
         if (!error) savedMechCount++;
       }
     }
@@ -388,7 +407,7 @@ export async function POST(request: Request) {
 
       const { data: existingCoal, error: coalLookupErr } = await supabase
         .from('coal_test_records')
-        .select('id')
+        .select('*')
         .eq('user_id', user_id)
         .eq('test_date', test_date)
         .eq('coal_stream', c.coal_stream)
@@ -400,10 +419,29 @@ export async function POST(request: Request) {
       }
 
       if (existingCoal) {
-        const { error } = await supabase.from('coal_test_records').update(payload).eq('id', existingCoal.id);
+        const coalPerm = canEditOrDeleteLabRecord(existingCoal, user_id, auth.role, 'edit');
+        if (!coalPerm.allowed) {
+          warnings.push(`Coal (${c.coal_stream}): ${coalPerm.error}`);
+          continue;
+        }
+        const { error } = await supabase
+          .from('coal_test_records')
+          .update({
+            ...payload,
+            ...(isSubmitting ? { workflow_status: 'pending_technical_review' } : {}),
+          })
+          .eq('id', existingCoal.id);
         if (!error) savedCoalCount++;
       } else {
-        const { error } = await supabase.from('coal_test_records').insert([payload]);
+        const { error } = await supabase
+          .from('coal_test_records')
+          .insert([
+            {
+              ...payload,
+              workflow_status: isSubmitting ? 'pending_technical_review' : 'draft',
+              revision_number: 1,
+            },
+          ]);
         if (!error) savedCoalCount++;
       }
     }

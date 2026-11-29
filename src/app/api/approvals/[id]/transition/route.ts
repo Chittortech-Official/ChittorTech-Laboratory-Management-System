@@ -97,6 +97,8 @@ export async function POST(
     }
 
     // 2. Execute atomic row-locked transition via PostgreSQL RPC
+    //    (Validates actor identity/role/active status in user_role_assignments and writes
+    //     both laboratory_approval_events and laboratory_audit_logs in the same transaction)
     const { data: rpcResult, error: rpcError } = await supabase.rpc('ct_transition_lab_record_workflow', {
       p_record_id: id,
       p_action: action,
@@ -106,6 +108,7 @@ export async function POST(
       p_expected_status: expectedStatus,
       p_expected_revision: expectedRevision,
       p_remarks: remarks,
+      p_actor_email: actorEmail,
     });
 
     if (rpcError) {
@@ -126,7 +129,12 @@ export async function POST(
     if (!rpcResult?.ok) {
       const code = rpcResult?.code || 'TRANSITION_REJECTED';
       const status =
-        code === 'FORBIDDEN' || code === 'SELF_APPROVAL' || code === 'SAME_APPROVER'
+        code === 'FORBIDDEN' ||
+        code === 'SELF_APPROVAL' ||
+        code === 'SAME_APPROVER' ||
+        code === 'UNAUTHORIZED_ACTOR' ||
+        code === 'ACCOUNT_DEACTIVATED' ||
+        code === 'ROLE_MISMATCH'
           ? 403
           : code === 'RECORD_LOCKED'
           ? 423
@@ -141,36 +149,12 @@ export async function POST(
       );
     }
 
-    // 3. Log immutable audit trail entry
-    const updatedRecord = rpcResult.record;
-    await insertAuditLog({
-      supabase,
-      recordId: id,
-      sampleId: updatedRecord?.sample_id || existingRecord.sample_id,
-      action: ACTION_TO_AUDIT[action],
-      actorRole,
-      changedById: actorId,
-      changedByName: actorName,
-      changedByEmail: actorEmail,
-      oldValues: {
-        workflow_status: existingRecord.workflow_status,
-        revision_number: existingRecord.revision_number,
-      },
-      newValues: {
-        workflow_status: updatedRecord?.workflow_status,
-        revision_number: updatedRecord?.revision_number,
-        is_locked: updatedRecord?.is_locked,
-      },
-      changedFields: null,
-      reason: remarks || `Workflow transition: ${action}`,
-    });
-
     return NextResponse.json({
       success: true,
       eventType: rpcResult.eventType,
       previousStatus: rpcResult.previousStatus,
       newStatus: rpcResult.newStatus,
-      record: updatedRecord,
+      record: rpcResult.record,
     });
   } catch (err: any) {
     console.error('POST /api/approvals/[id]/transition error:', err);
