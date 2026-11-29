@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Image from 'next/image';
-import { useSearchParams } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthLayout } from '@/components/auth/AuthLayout';
@@ -23,6 +22,12 @@ const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   previous_records: 'previous_records',
   'previous-records': 'previous_records',
   previousrecords: 'previous_records',
+  submitted_applications: 'submitted_applications',
+  'submitted-applications': 'submitted_applications',
+  submittedapplications: 'submitted_applications',
+  laboratory_approvals: 'laboratory_approvals',
+  'laboratory-approvals': 'laboratory_approvals',
+  laboratoryapprovals: 'laboratory_approvals',
   analytics: 'analytics',
   reports: 'reports',
   'reports-downloads': 'reports',
@@ -59,7 +64,6 @@ const STORAGE_TAB_KEY = 'chittortech_active_tab';
 const STORAGE_SCROLL_PREFIX = 'chittortech_scroll_';
 
 function HomePageContent() {
-  const searchParams = useSearchParams();
   const { user, loading, logout } = useAuth();
   const [justAuthenticated, setJustAuthenticated] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -72,12 +76,12 @@ function HomePageContent() {
     }
   }, [loading, user, justAuthenticated]);
 
-  // Helper to determine active tab from URL query params or sessionStorage fallback
+  // Helper to determine active tab from URL query params or sessionStorage fallback (runs once on mount)
   const getInitialTab = useCallback((): DashboardTab => {
     if (typeof window !== 'undefined') {
       // 1. Try URL query parameter ?tab=...
       const urlParams = new URLSearchParams(window.location.search);
-      const tabFromQuery = urlParams.get('tab') || searchParams?.get('tab');
+      const tabFromQuery = urlParams.get('tab');
       if (tabFromQuery && TAB_PARAM_MAP[tabFromQuery.toLowerCase()]) {
         return TAB_PARAM_MAP[tabFromQuery.toLowerCase()];
       }
@@ -94,11 +98,11 @@ function HomePageContent() {
     }
 
     return 'dashboard';
-  }, [searchParams]);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
 
-  // Initialize and synchronize on mount
+  // Initialize and synchronize ONCE on mount (never re-run on pushState URL updates)
   useEffect(() => {
     setMounted(true);
     const initial = getInitialTab();
@@ -122,7 +126,8 @@ function HomePageContent() {
         window.scrollTo({ top: Number(savedY), behavior: 'instant' });
       }, 150);
     }
-  }, [getInitialTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Clamp activeTab whenever user role resolves or changes
   useEffect(() => {

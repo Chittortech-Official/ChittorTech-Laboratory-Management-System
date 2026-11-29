@@ -78,7 +78,10 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   };
 
   useEffect(() => {
-    fetchRecentSummary();
+    if (!userId) return;
+    if (activeTab === 'dashboard') {
+      fetchRecentSummary();
+    }
   }, [userId, activeTab]);
 
   const perms = getRolePermissions(user?.role);
@@ -133,6 +136,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   isActive
