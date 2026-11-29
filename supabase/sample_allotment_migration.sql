@@ -45,3 +45,4 @@ create index if not exists idx_lab_request_samples_code_no
 notify pgrst, 'reload schema';
 
 COMMIT;
+
