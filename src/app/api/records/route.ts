@@ -247,16 +247,16 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
     const workflowFields = isSubmitting
       ? {
-          workflow_status: 'pending_technical_review',
-          revision_number: 1,
-          submitted_by_id: actorId,
-          submitted_by_name: actorName,
-          submitted_at: nowIso,
-        }
+        workflow_status: 'pending_technical_review',
+        revision_number: 1,
+        submitted_by_id: actorId,
+        submitted_by_name: actorName,
+        submitted_at: nowIso,
+      }
       : {
-          workflow_status: 'draft',
-          revision_number: 1,
-        };
+        workflow_status: 'draft',
+        revision_number: 1,
+      };
 
     let { data, error } = await supabase
       .from('laboratory_records')
@@ -480,32 +480,32 @@ export async function PUT(request: Request) {
 
     const workflowUpdate = shouldTransitionToReview
       ? {
-          workflow_status: nextStatus,
-          revision_number: nextRevision,
-          application_ref: appRef,
-          submitted_by_id: actorId,
-          submitted_by_name: actorName,
-          submitted_at: nowIso,
-          ...(isResubmit
-            ? {
-                tech_reviewed_by_id: null,
-                tech_reviewed_by_name: null,
-                tech_reviewed_at: null,
-                tech_remarks: null,
-                qa_reviewed_by_id: null,
-                qa_reviewed_by_name: null,
-                qa_reviewed_at: null,
-                qa_remarks: null,
-              }
-            : {}),
-          tech_approved_revision: null,
-          qa_approved_revision: null,
-        }
+        workflow_status: nextStatus,
+        revision_number: nextRevision,
+        application_ref: appRef,
+        submitted_by_id: actorId,
+        submitted_by_name: actorName,
+        submitted_at: nowIso,
+        ...(isResubmit
+          ? {
+            tech_reviewed_by_id: null,
+            tech_reviewed_by_name: null,
+            tech_reviewed_at: null,
+            tech_remarks: null,
+            qa_reviewed_by_id: null,
+            qa_reviewed_by_name: null,
+            qa_reviewed_at: null,
+            qa_remarks: null,
+          }
+          : {}),
+        tech_approved_revision: null,
+        qa_approved_revision: null,
+      }
       : {
-          // If measurements were edited on a returned record, clear prior approvals
-          tech_approved_revision: null,
-          qa_approved_revision: null,
-        };
+        // If measurements were edited on a returned record, clear prior approvals
+        tech_approved_revision: null,
+        qa_approved_revision: null,
+      };
 
     const fullUpdatePayload = {
       ...baseUpdate,
@@ -562,10 +562,10 @@ export async function PUT(request: Request) {
     const eventType = isResubmit
       ? 'RESUBMITTED'
       : shouldTransitionToReview
-      ? 'SUBMITTED'
-      : currentStatus === 'returned_for_correction'
-      ? 'CORRECTED'
-      : 'DRAFT_UPDATED';
+        ? 'SUBMITTED'
+        : currentStatus === 'returned_for_correction'
+          ? 'CORRECTED'
+          : 'DRAFT_UPDATED';
 
     await supabase
       .from('laboratory_approval_events')
@@ -631,7 +631,7 @@ export async function DELETE(request: Request) {
         const body = JSON.parse(bodyText);
         if (body.reason) reason = body.reason;
       }
-    } catch {}
+    } catch { }
 
     if (!id) {
       return NextResponse.json({ success: false, error: 'Record ID is required' }, { status: 400 });

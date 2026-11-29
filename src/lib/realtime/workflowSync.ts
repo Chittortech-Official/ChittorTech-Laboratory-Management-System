@@ -122,3 +122,4 @@ export function useWorkflowSync(
     };
   }, [scope, fallbackIntervalMs]);
 }
+
