@@ -1,9 +1,11 @@
-import { DashboardTab, LabRole } from '@/types';
+import type { DashboardTab, LabRole } from '@/types';
 
 export interface RolePermissionSet {
   dashboard: boolean;
   newEntry: boolean;
   previousRecords: boolean;
+  submittedApplications: boolean;
+  laboratoryApprovals: boolean;
   analytics: boolean;
   reports: boolean;
   resources: boolean;
@@ -20,10 +22,12 @@ const MINIMAL_UNRESOLVED_PERMISSIONS: RolePermissionSet = {
   dashboard: true,
   newEntry: false,
   previousRecords: false,
+  submittedApplications: false,
+  laboratoryApprovals: false,
   analytics: false,
   reports: false,
   resources: false,
-  knowledgeCentre: true,
+  knowledgeCentre: false,
   aiAssistant: false,
   administration: false,
   editProfile: false,
@@ -35,13 +39,15 @@ const MINIMAL_UNRESOLVED_PERMISSIONS: RolePermissionSet = {
 export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
   tester: {
     dashboard: true,
-    newEntry: false,
+    newEntry: true,              // Enabled via Dashboard "New Laboratory Entry" button (no separate nav tab)
     previousRecords: true,
+    submittedApplications: true, // Dedicated Tester tracking tab
+    laboratoryApprovals: false,  // Manager-only approval tab
     analytics: false,
     reports: true,
     resources: false,
-    knowledgeCentre: true,
-    aiAssistant: false,  // Testers do not have AI Assistant access
+    knowledgeCentre: false,      // Restricted for Tester per Step 4 navigation spec
+    aiAssistant: false,          // Testers do not have AI Assistant access
     administration: false,
     editProfile: false,
     settings: false,
@@ -52,6 +58,8 @@ export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
     dashboard: true,
     newEntry: false,
     previousRecords: true,
+    submittedApplications: false,
+    laboratoryApprovals: true,
     analytics: true,
     reports: true,
     resources: true,
@@ -67,6 +75,8 @@ export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
     dashboard: true,
     newEntry: false,
     previousRecords: true,
+    submittedApplications: false,
+    laboratoryApprovals: true,
     analytics: true,
     reports: true,
     resources: true,
@@ -103,6 +113,10 @@ export function canAccessDashboardTab(role: string | null | undefined, tab: Dash
       return perms.newEntry;
     case 'previous_records':
       return perms.previousRecords;
+    case 'submitted_applications':
+      return perms.submittedApplications;
+    case 'laboratory_approvals':
+      return perms.laboratoryApprovals;
     case 'analytics':
       return perms.analytics;
     case 'reports':

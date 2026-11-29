@@ -91,7 +91,17 @@ export interface LogAuditParams {
     | 'ROLE_UPGRADE_APPROVED'
     | 'ROLE_UPGRADE_REJECTED'
     | 'PASSWORD_RESET_INITIATED'
-    | 'PASSWORD_UPDATED';
+    | 'PASSWORD_UPDATED'
+    | 'DRAFT_CREATED'
+    | 'RECORD_SUBMITTED'
+    | 'TECH_APPROVED'
+    | 'TECH_RETURNED'
+    | 'QA_APPROVED'
+    | 'QA_RETURNED'
+    | 'RECORD_CORRECTED'
+    | 'RECORD_RESUBMITTED'
+    | 'RECORD_FINALIZED'
+    | 'RECORD_LOCKED';
   actorRole?: string | null;
   changedById: string;
   changedByName: string;

@@ -30,28 +30,32 @@ import { DailyTestingSheet } from './DailyTestingSheet';
 
 interface NewEntryFormProps {
   user: UserProfile | null;
+  editRecord?: LaboratoryRecord | null;
+  onCancelEdit?: () => void;
   onRecordSaved: (record: LaboratoryRecord) => void;
 }
 
-export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved }) => {
+export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, editRecord, onCancelEdit, onRecordSaved }) => {
   const { showSuccess, showError: showGlobalError } = useConfirmationModal();
-  const [entryMode, setEntryMode] = useState<'daily_sheet' | 'single_sample'>('daily_sheet');
+  const [entryMode, setEntryMode] = useState<'daily_sheet' | 'single_sample'>(editRecord ? 'single_sample' : 'daily_sheet');
+  const [submissionIntent, setSubmissionIntent] = useState<'draft' | 'submit'>('submit');
   const today = new Date().toISOString().split('T')[0];
 
-  const [testDate, setTestDate] = useState<string>(today);
-  const [category, setCategory] = useState<string>('Ball mill');
-  const [sampleId, setSampleId] = useState<string>('Sample-1');
+  const [testDate, setTestDate] = useState<string>(editRecord?.test_date || today);
+  const [category, setCategory] = useState<string>(editRecord?.category || 'Ball mill');
+  const [sampleId, setSampleId] = useState<string>(editRecord?.sample_id || 'Sample-1');
   const [suggestedNextId, setSuggestedNextId] = useState<string>('Sample-1');
-  const [isManualOverride, setIsManualOverride] = useState<boolean>(false);
+  const [isManualOverride, setIsManualOverride] = useState<boolean>(Boolean(editRecord));
   const [isLoadingSampleId, setIsLoadingSampleId] = useState<boolean>(false);
   const [existingRecords, setExistingRecords] = useState<LaboratoryRecord[]>([]);
-  const [shift, setShift] = useState<string>('General');
-  const [notes, setNotes] = useState<string>('');
+  const [shift, setShift] = useState<string>(editRecord?.shift || 'General');
+  const [notes, setNotes] = useState<string>(editRecord?.notes || '');
 
-  // Live duplicate check against existing laboratory records
+  // Live duplicate check against existing laboratory records (ignore self when editing)
   const isDuplicateSample = React.useMemo(() => {
+    if (editRecord) return false;
     return checkIsDuplicateSampleId(sampleId, testDate, category, existingRecords);
-  }, [sampleId, testDate, category, existingRecords]);
+  }, [editRecord, sampleId, testDate, category, existingRecords]);
 
   // Query Supabase for existing records and auto-increment Sample ID
   const fetchAndSetNextSampleId = React.useCallback(async (forceOverride = false) => {
@@ -83,18 +87,18 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
   // The 11 Chemical Parameters in Exact Sequence:
   // 1. LOI -> 2. IR -> 3. SO3 -> 4. SiO2 -> 5. Al2O3 -> 6. Fe2O3 -> 7. CaO -> 8. MgO -> 9. K2O -> 10. Na2O -> 11. Chloride
   const [values, setValues] = useState<Record<string, string>>({
-    loi: '',
-    ir: '',
-    so3: '',
-    silica: '',
-    alumina: '',
-    iron: '',
-    lime: '',
-    magnesia: '',
-    k2o: '',
-    na2o: '',
-    chloride: '',
-    free_lime: '',
+    loi: editRecord?.loi !== null && editRecord?.loi !== undefined ? String(editRecord.loi) : '',
+    ir: editRecord?.ir !== null && editRecord?.ir !== undefined ? String(editRecord.ir) : '',
+    so3: editRecord?.so3 !== null && editRecord?.so3 !== undefined ? String(editRecord.so3) : '',
+    silica: editRecord?.silica !== null && editRecord?.silica !== undefined ? String(editRecord.silica) : '',
+    alumina: editRecord?.alumina !== null && editRecord?.alumina !== undefined ? String(editRecord.alumina) : '',
+    iron: editRecord?.iron !== null && editRecord?.iron !== undefined ? String(editRecord.iron) : '',
+    lime: editRecord?.lime !== null && editRecord?.lime !== undefined ? String(editRecord.lime) : '',
+    magnesia: editRecord?.magnesia !== null && editRecord?.magnesia !== undefined ? String(editRecord.magnesia) : '',
+    k2o: editRecord?.k2o !== null && editRecord?.k2o !== undefined ? String(editRecord.k2o) : '',
+    na2o: editRecord?.na2o !== null && editRecord?.na2o !== undefined ? String(editRecord.na2o) : '',
+    chloride: editRecord?.chloride !== null && editRecord?.chloride !== undefined ? String(editRecord.chloride) : '',
+    free_lime: editRecord?.free_lime !== null && editRecord?.free_lime !== undefined ? String(editRecord.free_lime) : '',
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -324,9 +328,10 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
     };
   }, [showConfirmModal]);
 
-  // Step 2: Final Submission only after user clicks "Confirm & Submit"
-  const handleConfirmSubmit = async () => {
+  // Step 2: Final Submission (Draft or Submit for Technical Review)
+  const handleConfirmSubmit = async (intentOverride?: 'draft' | 'submit') => {
     if (!user || isSubmitting) return;
+    const effectiveIntent = intentOverride || submissionIntent;
 
     setIsSubmitting(true);
     setError(null);
@@ -336,7 +341,7 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
       const k2oNum = values.k2o !== '' ? Number(values.k2o) : null;
       const na2oNum = values.na2o !== '' ? Number(values.na2o) : null;
 
-      const payload = {
+      const basePayload = {
         user_id: user.id,
         changed_by_name: user.fullName || 'QA Chemist',
         changed_by_email: user.email || null,
@@ -362,8 +367,25 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
         notes: notes.trim() || null,
       };
 
-      const res = await fetch('/api/records', {
-        method: 'POST',
+      const isEditingReturned = editRecord?.workflow_status === 'returned_for_correction';
+      const url = '/api/records';
+      const method = editRecord ? 'PUT' : 'POST';
+      const payload = editRecord
+        ? {
+            ...basePayload,
+            id: editRecord.id,
+            reason: isEditingReturned
+              ? 'Corrected returned laboratory record per reviewer remarks'
+              : 'Updated laboratory draft',
+            intent: effectiveIntent === 'submit' ? (isEditingReturned ? 'resubmit' : 'submit') : 'save',
+          }
+        : {
+            ...basePayload,
+            intent: effectiveIntent,
+          };
+
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -376,15 +398,27 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
       // Close modal on successful submission
       setShowConfirmModal(false);
 
+      const successTitle =
+        effectiveIntent === 'draft'
+          ? 'Laboratory Draft Saved Successfully'
+          : isEditingReturned
+          ? 'Corrected Record Resubmitted Successfully'
+          : 'Laboratory Record Submitted Successfully';
+
+      const successMessage =
+        effectiveIntent === 'draft'
+          ? 'Your laboratory draft has been saved. You can edit or submit it later from Submitted Applications.'
+          : 'Your laboratory record has been submitted to the Technical Manager for Level 2 review.';
+
       // Enterprise central animated success popup
       showSuccess({
-        type: 'create',
-        title: 'Record Saved to Database',
-        message: 'Your record has been successfully saved to the database.',
+        type: editRecord ? 'update' : 'create',
+        title: successTitle,
+        message: successMessage,
         description: `${category} • ${sampleId} (${formatDateDDMMYYYY(testDate)})`,
       });
 
-      setSuccess(`Record for ${formatDateDDMMYYYY(testDate)} under "${category}" successfully logged into Supabase.`);
+      setSuccess(successTitle);
       
       // Auto-update after successful save: add saved record and calculate next sequential Sample ID
       const savedRec: LaboratoryRecord = data.record || {
@@ -1117,6 +1151,17 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+            {editRecord && onCancelEdit && (
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                disabled={isSubmitting}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-subtle hover:bg-slate-50 transition-colors"
+              >
+                <span>Cancel Edit</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleReset}
@@ -1128,13 +1173,31 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
             </button>
 
             <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSubmissionIntent('draft');
+                handleConfirmSubmit('draft');
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-bold text-slate-800 shadow-xs hover:bg-slate-200 transition-colors disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              <span>{editRecord?.workflow_status === 'returned_for_correction' ? 'Save Correction' : 'Save as Draft'}</span>
+            </button>
+
+            <button
               ref={reviewButtonRef}
               type="submit"
+              onClick={() => setSubmissionIntent('submit')}
               disabled={isSubmitting}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:opacity-60"
             >
               <Eye className="h-4 w-4" />
-              <span>Review & Confirm Data</span>
+              <span>
+                {editRecord?.workflow_status === 'returned_for_correction'
+                  ? 'Resubmit for Technical Review'
+                  : 'Submit for Technical Review'}
+              </span>
             </button>
           </div>
         </div>
@@ -1302,19 +1365,23 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, onRecordSaved 
               <button
                 ref={confirmButtonRef}
                 type="button"
-                onClick={handleConfirmSubmit}
+                onClick={() => handleConfirmSubmit('submit')}
                 disabled={isSubmitting}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition-colors focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:opacity-60"
               >
                 {isSubmitting ? (
                   <>
                     <RotateCcw className="w-4 h-4 animate-spin" />
-                    <span>Saving Record to Supabase...</span>
+                    <span>Submitting for Technical Review...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Confirm & Submit</span>
+                    <span>
+                      {editRecord?.workflow_status === 'returned_for_correction'
+                        ? 'Confirm & Resubmit'
+                        : 'Confirm & Submit for Review'}
+                    </span>
                   </>
                 )}
               </button>

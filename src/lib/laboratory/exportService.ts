@@ -3,6 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { calculateBoguePhases } from './bogueEngine';
+import { getWorkflowStatusMeta } from './approvalWorkflow';
 
 export interface ReportMeta {
   title?: string;
@@ -292,12 +293,20 @@ export function exportToCsv(records: LaboratoryRecord[], filename: string = 'Chi
     'Chloride Cl (%)',
     'Free Lime (%)',
     'Total Oxides (%)',
+    'Approval Status',
+    'Application Ref',
+    'Revision',
+    'Submitted By',
+    'Technically Reviewed By',
+    'Finally Approved By',
+    'Finalized At',
     'Notes',
   ];
 
   const rows = records.map((r) => {
     // Format strictly as DD-MM-YYYY
     const cleanDate = formatDateDDMMYYYY(r.test_date);
+    const wfMeta = getWorkflowStatusMeta(r);
     return [
       cleanDate,
       `"${r.category}"`,
@@ -316,6 +325,13 @@ export function exportToCsv(records: LaboratoryRecord[], filename: string = 'Chi
       r.chloride !== null && r.chloride !== undefined ? Number(r.chloride).toFixed(4) : '',
       r.free_lime !== null && r.free_lime !== undefined ? Number(r.free_lime).toFixed(2) : '',
       calculateOxideSum(r).toFixed(2),
+      `"${wfMeta.label}"`,
+      `"${r.application_ref || ''}"`,
+      r.revision_number ?? 1,
+      `"${r.submitted_by_name || ''}"`,
+      `"${r.tech_reviewed_by_name || ''}"`,
+      `"${r.qa_reviewed_by_name || ''}"`,
+      `"${r.finalized_at ? formatDateDDMMYYYY(r.finalized_at) : ''}"`,
       `"${(r.notes || '').replace(/"/g, '""')}"`,
     ];
   });
@@ -494,6 +510,13 @@ export function exportToExcel(
       'C.V. (Coating Value)': bogue.cv !== null ? bogue.cv : '',
       'L.V. (Liquid Value)': bogue.lv !== null ? bogue.lv : '',
       'Strength Profile': bogue.strengthProfile,
+      'Approval Status': getWorkflowStatusMeta(r).label,
+      'Application Ref': r.application_ref || '',
+      'Revision': r.revision_number ?? 1,
+      'Submitted By': r.submitted_by_name || '',
+      'Technically Reviewed By': r.tech_reviewed_by_name || '',
+      'Finally Approved By': r.qa_reviewed_by_name || '',
+      'Finalized At': r.finalized_at ? formatDateDDMMYYYY(r.finalized_at) : '',
       Notes: r.notes || '',
     };
   });

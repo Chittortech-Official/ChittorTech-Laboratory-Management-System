@@ -5,6 +5,12 @@ import { extractNextSampleId } from '@/lib/laboratory/sampleIdHelper';
 import { computeRecordDiff, insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import { requireActiveUserSession } from '@/lib/auth/session';
+import {
+  canEditOrDeleteLabRecord,
+  generateApplicationRef,
+  normalizeWorkflowStatus,
+  validateLabRecordForSubmission,
+} from '@/lib/laboratory/approvalWorkflow';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -136,15 +142,18 @@ export async function GET(request: Request) {
   }
 }
 
-// POST /api/records - Insert new laboratory test record
+// POST /api/records - Insert new laboratory test record (Tester only; Draft or Submit for Technical Review)
 export async function POST(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request, []);
+    const auth = await requireActiveUserSession(request, ['tester']);
     if (!auth.ok) return auth.response;
+
+    const actorId = auth.session.sub;
+    const actorName = auth.session.fullName || 'QA Tester';
+    const actorEmail = auth.session.email || null;
 
     const body = await request.json();
     const {
-      user_id,
       test_date,
       category = 'Ball mill',
       sample_id = 'Sample-1',
@@ -164,24 +173,26 @@ export async function POST(request: Request) {
       cv = null,
       lv = null,
       notes = null,
-    }: LaboratoryRecordPayload = body;
+      intent = 'draft',
+    }: LaboratoryRecordPayload & { intent?: 'draft' | 'submit' } = body;
 
-    if (!user_id || !test_date) {
-      return NextResponse.json({ success: false, error: 'User ID and Test Date are mandatory' }, { status: 400 });
+    if (!test_date) {
+      return NextResponse.json({ success: false, error: 'Test Date is mandatory' }, { status: 400 });
     }
 
     const supabase = getSupabase();
     const cleanSampleId = (sample_id || 'Sample-1').trim();
 
-    // Check for duplicate record for same user, date, category and sample
-    const { data: existing } = await supabase
+    // Check for duplicate record for same user, date, category and sample (excluding soft-deleted)
+    const { data: existingList } = await supabase
       .from('laboratory_records')
-      .select('id')
-      .eq('user_id', user_id)
+      .select('id, is_deleted')
+      .eq('user_id', actorId)
       .eq('test_date', test_date)
       .eq('category', category)
-      .ilike('sample_id', cleanSampleId)
-      .maybeSingle();
+      .ilike('sample_id', cleanSampleId);
+
+    const existing = (existingList || []).find((r: any) => r.is_deleted !== true);
 
     if (existing) {
       return NextResponse.json(
@@ -201,22 +212,49 @@ export async function POST(request: Request) {
     const lvNum = lv !== null && lv !== undefined && !isNaN(Number(lv)) ? Number(lv) : null;
 
     const baseInsert = {
-      user_id,
+      user_id: actorId,
       test_date,
       category,
       sample_id: cleanSampleId,
       shift,
-      loi: loi !== null && !isNaN(Number(loi)) ? Number(loi) : null,
-      ir: ir !== null && !isNaN(Number(ir)) ? Number(ir) : null,
-      so3: so3 !== null && !isNaN(Number(so3)) ? Number(so3) : null,
-      lime: lime !== null && !isNaN(Number(lime)) ? Number(lime) : null,
-      silica: silica !== null && !isNaN(Number(silica)) ? Number(silica) : null,
-      alumina: alumina !== null && !isNaN(Number(alumina)) ? Number(alumina) : null,
-      iron: iron !== null && !isNaN(Number(iron)) ? Number(iron) : null,
-      magnesia: magnesia !== null && !isNaN(Number(magnesia)) ? Number(magnesia) : null,
-      chloride: chloride !== null && !isNaN(Number(chloride)) ? Number(chloride) : null,
+      loi: loi !== null && loi !== undefined && String(loi).trim() !== '' && !isNaN(Number(loi)) ? Number(loi) : null,
+      ir: ir !== null && ir !== undefined && String(ir).trim() !== '' && !isNaN(Number(ir)) ? Number(ir) : null,
+      so3: so3 !== null && so3 !== undefined && String(so3).trim() !== '' && !isNaN(Number(so3)) ? Number(so3) : null,
+      lime: lime !== null && lime !== undefined && String(lime).trim() !== '' && !isNaN(Number(lime)) ? Number(lime) : null,
+      silica: silica !== null && silica !== undefined && String(silica).trim() !== '' && !isNaN(Number(silica)) ? Number(silica) : null,
+      alumina: alumina !== null && alumina !== undefined && String(alumina).trim() !== '' && !isNaN(Number(alumina)) ? Number(alumina) : null,
+      iron: iron !== null && iron !== undefined && String(iron).trim() !== '' && !isNaN(Number(iron)) ? Number(iron) : null,
+      magnesia: magnesia !== null && magnesia !== undefined && String(magnesia).trim() !== '' && !isNaN(Number(magnesia)) ? Number(magnesia) : null,
+      chloride: chloride !== null && chloride !== undefined && String(chloride).trim() !== '' && !isNaN(Number(chloride)) ? Number(chloride) : null,
       notes,
     };
+
+    const isSubmitting = intent === 'submit';
+    if (isSubmitting) {
+      const validation = validateLabRecordForSubmission({
+        ...baseInsert,
+        k2o: k2oNum,
+        na2o: na2oNum,
+        free_lime: freeLimeNum,
+      });
+      if (!validation.valid) {
+        return NextResponse.json({ success: false, error: validation.error }, { status: 400 });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const workflowFields = isSubmitting
+      ? {
+          workflow_status: 'pending_technical_review',
+          revision_number: 1,
+          submitted_by_id: actorId,
+          submitted_by_name: actorName,
+          submitted_at: nowIso,
+        }
+      : {
+          workflow_status: 'draft',
+          revision_number: 1,
+        };
 
     let { data, error } = await supabase
       .from('laboratory_records')
@@ -229,13 +267,21 @@ export async function POST(request: Request) {
           free_lime: freeLimeNum,
           cv: cvNum,
           lv: lvNum,
+          ...workflowFields,
         },
       ])
       .select()
       .single();
 
-    // Fallback if daily_sheet_migration.sql / alkalis_migration.sql hasn't been executed in Supabase yet
-    if (error && (error.code === '42703' || error.message?.includes('k2o') || error.message?.includes('na2o') || error.message?.includes('free_lime'))) {
+    // Fallback if Step 4 or daily_sheet columns haven't been migrated yet
+    if (
+      error &&
+      (error.code === '42703' ||
+        error.message?.includes('workflow_status') ||
+        error.message?.includes('k2o') ||
+        error.message?.includes('na2o') ||
+        error.message?.includes('free_lime'))
+    ) {
       const alkaliTag =
         k2oNum !== null || na2oNum !== null
           ? `[Alkalis: ${k2oNum !== null ? `K2O=${k2oNum}%` : ''}${k2oNum !== null && na2oNum !== null ? ', ' : ''}${na2oNum !== null ? `Na2O=${na2oNum}%` : ''}]`
@@ -265,20 +311,56 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    // Log CREATE event to immutable NABL audit trail
+    // Assign deterministic application_ref if Step 4 columns exist
+    if (data?.id && !data.application_ref && 'workflow_status' in data) {
+      const appRef = generateApplicationRef(data.id);
+      const { data: updatedRef } = await supabase
+        .from('laboratory_records')
+        .update({ application_ref: appRef })
+        .eq('id', data.id)
+        .select()
+        .single();
+      if (updatedRef) data = updatedRef;
+    }
+
+    // Record approval event + immutable audit log
     if (data?.id) {
+      const appRef = data.application_ref || generateApplicationRef(data.id);
+      await supabase
+        .from('laboratory_approval_events')
+        .insert([
+          {
+            record_id: data.id,
+            application_ref: appRef,
+            sample_id: data.sample_id,
+            revision_number: data.revision_number || 1,
+            event_type: isSubmitting ? 'SUBMITTED' : 'DRAFT_CREATED',
+            actor_id: actorId,
+            actor_name: actorName,
+            actor_role: auth.role,
+            previous_status: isSubmitting ? 'draft' : null,
+            new_status: isSubmitting ? 'pending_technical_review' : 'draft',
+            remarks: isSubmitting ? 'Submitted for technical review' : 'Saved as laboratory draft',
+            snapshot: data,
+          },
+        ])
+        .then(() => undefined, () => undefined);
+
       await insertAuditLog({
         supabase,
         recordId: data.id,
         sampleId: data.sample_id,
-        action: 'CREATE',
-        changedById: user_id,
-        changedByName: body.changed_by_name || 'QA Chemist',
-        changedByEmail: body.changed_by_email || null,
+        action: isSubmitting ? 'RECORD_SUBMITTED' : 'DRAFT_CREATED',
+        actorRole: auth.role,
+        changedById: actorId,
+        changedByName: actorName,
+        changedByEmail: actorEmail,
         oldValues: null,
         newValues: data,
         changedFields: null,
-        reason: 'Initial laboratory test entry recorded',
+        reason: isSubmitting
+          ? 'Laboratory record created and submitted for Technical Manager review'
+          : 'Laboratory draft saved',
       });
     }
 
@@ -289,24 +371,26 @@ export async function POST(request: Request) {
   }
 }
 
-// PUT /api/records - Update an existing laboratory record (Requires Reason for Change under NABL Clause 7.5)
+// PUT /api/records - Update an existing draft or returned laboratory record (Tester owner only)
 export async function PUT(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request, []);
+    const auth = await requireActiveUserSession(request, ['tester']);
     if (!auth.ok) return auth.response;
+
+    const actorId = auth.session.sub;
+    const actorName = auth.session.fullName || 'QA Tester';
+    const actorEmail = auth.session.email || null;
 
     const body = await request.json();
     const {
       id,
-      user_id,
       reason,
-      changed_by_name,
-      changed_by_email,
+      intent = 'save',
       ...updates
     } = body;
 
-    if (!id || !user_id) {
-      return NextResponse.json({ success: false, error: 'Record ID and User ID are required' }, { status: 400 });
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Record ID is required' }, { status: 400 });
     }
 
     if (!reason || typeof reason !== 'string' || reason.trim().length < 3) {
@@ -321,30 +405,40 @@ export async function PUT(request: Request) {
 
     const supabase = getSupabase();
 
-    // 1. Fetch existing record BEFORE updating to preserve Old Values for audit trail
+    // 1. Fetch existing record BEFORE updating to verify ownership & workflow lock state
     const { data: existingRecord, error: fetchError } = await supabase
       .from('laboratory_records')
       .select('*')
       .eq('id', id)
-      .eq('user_id', user_id)
       .single();
 
-    if (fetchError || !existingRecord) {
+    if (fetchError || !existingRecord || existingRecord.is_deleted === true) {
       return NextResponse.json(
-        { success: false, error: 'Original laboratory record not found or unauthorized.' },
+        { success: false, error: 'Original laboratory record not found.' },
         { status: 404 }
       );
     }
+
+    const permission = canEditOrDeleteLabRecord(existingRecord, actorId, auth.role, 'edit');
+    if (!permission.allowed) {
+      return NextResponse.json(
+        { success: false, error: permission.error },
+        { status: permission.status }
+      );
+    }
+
+    const currentStatus = normalizeWorkflowStatus(existingRecord);
+    const currentRevision = Number(existingRecord.revision_number ?? 1);
 
     const k2oVal = updates.k2o !== null && updates.k2o !== undefined && String(updates.k2o) !== '' && !isNaN(Number(updates.k2o)) ? Number(updates.k2o) : null;
     const na2oVal = updates.na2o !== null && updates.na2o !== undefined && String(updates.na2o) !== '' && !isNaN(Number(updates.na2o)) ? Number(updates.na2o) : null;
     const na2oEqVal = calculateEquivalentAlkali(na2oVal, k2oVal);
 
     const baseUpdate = {
-      test_date: updates.test_date,
-      category: updates.category,
-      sample_id: updates.sample_id,
-      shift: updates.shift,
+      test_date: updates.test_date ?? existingRecord.test_date,
+      category: updates.category ?? existingRecord.category,
+      sample_id: updates.sample_id ?? existingRecord.sample_id,
+      shift: updates.shift ?? existingRecord.shift,
       loi: updates.loi !== null && updates.loi !== undefined && String(updates.loi) !== '' && !isNaN(Number(updates.loi)) ? Number(updates.loi) : null,
       ir: updates.ir !== null && updates.ir !== undefined && String(updates.ir) !== '' && !isNaN(Number(updates.ir)) ? Number(updates.ir) : null,
       so3: updates.so3 !== null && updates.so3 !== undefined && String(updates.so3) !== '' && !isNaN(Number(updates.so3)) ? Number(updates.so3) : null,
@@ -354,16 +448,58 @@ export async function PUT(request: Request) {
       iron: updates.iron !== null && updates.iron !== undefined && String(updates.iron) !== '' && !isNaN(Number(updates.iron)) ? Number(updates.iron) : null,
       magnesia: updates.magnesia !== null && updates.magnesia !== undefined && String(updates.magnesia) !== '' && !isNaN(Number(updates.magnesia)) ? Number(updates.magnesia) : null,
       chloride: updates.chloride !== null && updates.chloride !== undefined && String(updates.chloride) !== '' && !isNaN(Number(updates.chloride)) ? Number(updates.chloride) : null,
-      notes: updates.notes,
+      notes: updates.notes !== undefined ? updates.notes : existingRecord.notes,
       updated_at: new Date().toISOString(),
     };
+
+    const freeLimeVal = updates.free_lime !== null && updates.free_lime !== undefined && String(updates.free_lime) !== '' && !isNaN(Number(updates.free_lime)) ? Number(updates.free_lime) : null;
+
+    const shouldTransitionToReview =
+      (currentStatus === 'draft' && intent === 'submit') ||
+      (currentStatus === 'returned_for_correction' && (intent === 'resubmit' || intent === 'submit'));
+
+    if (shouldTransitionToReview) {
+      const check = validateLabRecordForSubmission({
+        ...baseUpdate,
+        k2o: k2oVal,
+        na2o: na2oVal,
+        free_lime: freeLimeVal,
+      });
+      if (!check.valid) {
+        return NextResponse.json({ success: false, error: check.error }, { status: 400 });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const isResubmit = currentStatus === 'returned_for_correction' && shouldTransitionToReview;
+    const nextRevision = isResubmit ? currentRevision + 1 : currentRevision;
+    const nextStatus = shouldTransitionToReview ? 'pending_technical_review' : currentStatus;
+    const appRef = existingRecord.application_ref || generateApplicationRef(existingRecord.id);
+
+    const workflowUpdate = shouldTransitionToReview
+      ? {
+          workflow_status: nextStatus,
+          revision_number: nextRevision,
+          application_ref: appRef,
+          submitted_by_id: actorId,
+          submitted_by_name: actorName,
+          submitted_at: nowIso,
+          tech_approved_revision: null,
+          qa_approved_revision: null,
+        }
+      : {
+          // If measurements were edited on a returned record, clear prior approvals
+          tech_approved_revision: null,
+          qa_approved_revision: null,
+        };
 
     const fullUpdatePayload = {
       ...baseUpdate,
       k2o: k2oVal,
       na2o: na2oVal,
       na2o_eq: na2oEqVal,
-      free_lime: updates.free_lime !== null && updates.free_lime !== undefined && String(updates.free_lime) !== '' && !isNaN(Number(updates.free_lime)) ? Number(updates.free_lime) : null,
+      free_lime: freeLimeVal,
+      ...workflowUpdate,
     };
 
     // Compute field-level diff
@@ -373,7 +509,7 @@ export async function PUT(request: Request) {
       .from('laboratory_records')
       .update(fullUpdatePayload)
       .eq('id', id)
-      .eq('user_id', user_id)
+      .eq('user_id', actorId)
       .select()
       .single();
 
@@ -382,7 +518,7 @@ export async function PUT(request: Request) {
         .from('laboratory_records')
         .update(baseUpdate)
         .eq('id', id)
-        .eq('user_id', user_id)
+        .eq('user_id', actorId)
         .select()
         .single();
       data = retry.data;
@@ -394,15 +530,45 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    // 2. Write immutable UPDATE audit log
+    // Record approval event
+    const eventType = isResubmit
+      ? 'RESUBMITTED'
+      : shouldTransitionToReview
+      ? 'SUBMITTED'
+      : currentStatus === 'returned_for_correction'
+      ? 'CORRECTED'
+      : 'DRAFT_UPDATED';
+
+    await supabase
+      .from('laboratory_approval_events')
+      .insert([
+        {
+          record_id: id,
+          application_ref: appRef,
+          sample_id: data?.sample_id || existingRecord.sample_id,
+          revision_number: nextRevision,
+          event_type: eventType,
+          actor_id: actorId,
+          actor_name: actorName,
+          actor_role: auth.role,
+          previous_status: currentStatus,
+          new_status: nextStatus,
+          remarks: reason.trim(),
+          snapshot: data,
+        },
+      ])
+      .then(() => undefined, () => undefined);
+
+    // 2. Write immutable audit log
     await insertAuditLog({
       supabase,
       recordId: id,
       sampleId: data?.sample_id || existingRecord.sample_id,
-      action: 'UPDATE',
-      changedById: user_id,
-      changedByName: changed_by_name || 'QA Chemist',
-      changedByEmail: changed_by_email || null,
+      action: isResubmit ? 'RECORD_RESUBMITTED' : shouldTransitionToReview ? 'RECORD_SUBMITTED' : currentStatus === 'returned_for_correction' ? 'RECORD_CORRECTED' : 'UPDATE',
+      actorRole: auth.role,
+      changedById: actorId,
+      changedByName: actorName,
+      changedByEmail: actorEmail,
       oldValues: existingRecord,
       newValues: data,
       changedFields,
@@ -416,18 +582,19 @@ export async function PUT(request: Request) {
   }
 }
 
-// DELETE /api/records - Soft-delete / archive an existing record (Requires Reason under NABL Clause 7.5)
+// DELETE /api/records - Soft-delete / archive an unsubmitted Draft record (Tester owner only)
 export async function DELETE(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request, []);
+    const auth = await requireActiveUserSession(request, ['tester']);
     if (!auth.ok) return auth.response;
+
+    const actorId = auth.session.sub;
+    const actorName = auth.session.fullName || 'QA Tester';
+    const actorEmail = auth.session.email || null;
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    const userId = searchParams.get('userId');
     let reason = searchParams.get('reason') || '';
-    let changedByName = searchParams.get('changedByName') || 'QA Chemist';
-    let changedByEmail = searchParams.get('changedByEmail') || null;
 
     // Also allow JSON body parameters for DELETE
     try {
@@ -435,13 +602,11 @@ export async function DELETE(request: Request) {
       if (bodyText) {
         const body = JSON.parse(bodyText);
         if (body.reason) reason = body.reason;
-        if (body.changedByName) changedByName = body.changedByName;
-        if (body.changedByEmail) changedByEmail = body.changedByEmail;
       }
     } catch {}
 
-    if (!id || !userId) {
-      return NextResponse.json({ success: false, error: 'Record ID and User ID are required' }, { status: 400 });
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Record ID is required' }, { status: 400 });
     }
 
     if (!reason || reason.trim().length < 3) {
@@ -456,18 +621,25 @@ export async function DELETE(request: Request) {
 
     const supabase = getSupabase();
 
-    // 1. Fetch existing record BEFORE deletion to preserve complete snapshot in audit logs
+    // 1. Fetch existing record BEFORE deletion to verify ownership & lock state
     const { data: existingRecord, error: fetchError } = await supabase
       .from('laboratory_records')
       .select('*')
       .eq('id', id)
-      .eq('user_id', userId)
       .single();
 
-    if (fetchError || !existingRecord) {
+    if (fetchError || !existingRecord || existingRecord.is_deleted === true) {
       return NextResponse.json(
-        { success: false, error: 'Laboratory record not found or unauthorized.' },
+        { success: false, error: 'Laboratory record not found.' },
         { status: 404 }
+      );
+    }
+
+    const permission = canEditOrDeleteLabRecord(existingRecord, actorId, auth.role, 'delete');
+    if (!permission.allowed) {
+      return NextResponse.json(
+        { success: false, error: permission.error },
+        { status: permission.status }
       );
     }
 
@@ -477,9 +649,10 @@ export async function DELETE(request: Request) {
       recordId: id,
       sampleId: existingRecord.sample_id,
       action: 'DELETE',
-      changedById: userId,
-      changedByName,
-      changedByEmail,
+      actorRole: auth.role,
+      changedById: actorId,
+      changedByName: actorName,
+      changedByEmail: actorEmail,
       oldValues: existingRecord,
       newValues: null,
       changedFields: null,
@@ -492,20 +665,19 @@ export async function DELETE(request: Request) {
       .update({
         is_deleted: true,
         deleted_at: new Date().toISOString(),
-        deleted_by: changedByName,
+        deleted_by: actorName,
         delete_reason: reason.trim(),
       })
       .eq('id', id)
-      .eq('user_id', userId);
+      .eq('user_id', actorId);
 
     if (softDeleteError) {
-      // Fallback if soft-delete columns haven't been added via SQL migration yet
       if (softDeleteError.message?.includes('is_deleted') || softDeleteError.code === '42703') {
         const { error: hardDeleteError } = await supabase
           .from('laboratory_records')
           .delete()
           .eq('id', id)
-          .eq('user_id', userId);
+          .eq('user_id', actorId);
 
         if (hardDeleteError) {
           console.error('Delete record error:', hardDeleteError);
@@ -517,7 +689,7 @@ export async function DELETE(request: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, message: 'Record archived and logged in NABL audit trail.' });
+    return NextResponse.json({ success: true, message: 'Draft record archived and logged in NABL audit trail.' });
   } catch (err: any) {
     console.error('DELETE /api/records error:', err);
     return NextResponse.json({ success: false, error: err.message || 'Internal server error' }, { status: 500 });

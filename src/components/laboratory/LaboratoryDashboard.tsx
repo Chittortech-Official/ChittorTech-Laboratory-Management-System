@@ -8,9 +8,11 @@ import {
   Layers, Calendar, Clock, ArrowRight, CheckCircle2, 
   Factory, User, AlertCircle, RefreshCw, Download, Sparkles, Zap
 } from 'lucide-react';
-import { DashboardTab, LaboratoryRecord } from '@/types';
+import { ApprovalCounts, DashboardTab, LaboratoryRecord } from '@/types';
 import { NewEntryForm } from './NewEntryForm';
 import { PreviousRecords } from './PreviousRecords';
+import { SubmittedApplicationsView } from './SubmittedApplicationsView';
+import { LaboratoryApprovalsView } from './LaboratoryApprovalsView';
 import { AnalyticsView } from './AnalyticsView';
 import { ReportsView } from './ReportsView';
 import { LaboratoryResourcesView } from './LaboratoryResourcesView';
@@ -19,7 +21,7 @@ import { AdministrationPanel } from '../admin/AdministrationPanel';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { getRolePermissions } from '@/lib/auth/permissions';
-import { FolderKanban, BookOpen, Shield } from 'lucide-react';
+import { FolderKanban, BookOpen, Shield, ClipboardList } from 'lucide-react';
 
 interface LaboratoryDashboardProps {
   activeTab?: DashboardTab;
@@ -47,15 +49,26 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [recentRecords, setRecentRecords] = useState<LaboratoryRecord[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
+  const [approvalCounts, setApprovalCounts] = useState<ApprovalCounts | null>(null);
+  const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
 
   const fetchRecentSummary = async () => {
     setLoadingRecent(true);
     try {
-      const res = await fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`);
-      const data = await res.json();
-      if (res.ok && data.records) {
+      const [recRes, appRes] = await Promise.all([
+        fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`),
+        fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' }),
+      ]);
+      const data = await recRes.json();
+      if (recRes.ok && data.records) {
         setRecentRecords(data.records);
         setTotalCount(data.total || data.records.length);
+      }
+      if (appRes.ok) {
+        const appData = await appRes.json();
+        if (appData?.counts) {
+          setApprovalCounts(appData.counts);
+        }
       }
     } catch (e) {
       console.warn('Could not fetch recent records', e);
@@ -70,17 +83,34 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
   const perms = getRolePermissions(user?.role);
 
-  const navItems: { id: DashboardTab; label: string; icon: React.ReactNode }[] = [
+  const navItems: { id: DashboardTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    ...(perms.newEntry
-      ? [{ id: 'new_entry' as DashboardTab, label: 'New Laboratory Entry', icon: <PlusCircle className="w-4 h-4" /> }]
-      : []),
     { id: 'previous_records', label: 'Previous Records', icon: <Database className="w-4 h-4" /> },
     ...(perms.analytics
       ? [{ id: 'analytics' as DashboardTab, label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> }]
       : []),
     ...(perms.reports
       ? [{ id: 'reports' as DashboardTab, label: 'Reports & Downloads', icon: <FileText className="w-4 h-4" /> }]
+      : []),
+    ...(perms.submittedApplications
+      ? [
+          {
+            id: 'submitted_applications' as DashboardTab,
+            label: 'Submitted Applications',
+            icon: <ClipboardList className="w-4 h-4" />,
+            badge: approvalCounts?.attention_count || 0,
+          },
+        ]
+      : []),
+    ...(perms.laboratoryApprovals
+      ? [
+          {
+            id: 'laboratory_approvals' as DashboardTab,
+            label: 'Laboratory Approvals',
+            icon: <ShieldCheck className="w-4 h-4" />,
+            badge: approvalCounts?.attention_count || 0,
+          },
+        ]
       : []),
     ...(perms.resources
       ? [{ id: 'laboratory_resources' as DashboardTab, label: 'Laboratory Resources', icon: <FolderKanban className="w-4 h-4" /> }]
@@ -112,6 +142,11 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               >
                 <span className={`shrink-0 ${isActive ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{item.icon}</span>
                 <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -153,11 +188,14 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 <div className="flex items-center gap-2.5">
                   {perms.newEntry && (
                     <button
-                      onClick={() => setActiveTab('new_entry')}
+                      onClick={() => {
+                        setEditingRecord(null);
+                        setActiveTab('new_entry');
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B82F6] px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-[#2563EB] transition-colors"
                     >
                       <PlusCircle className="h-4 w-4" />
-                      <span>New Chemical Entry</span>
+                      <span>New Laboratory Entry</span>
                     </button>
                   )}
                   {perms.reports && (
@@ -417,15 +455,40 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
         </div>
       )}
 
-      {/* 2. NEW LABORATORY ENTRY TAB */}
+      {/* 2. NEW LABORATORY ENTRY VIEW (Accessible via Dashboard button for Tester only) */}
       {activeTab === 'new_entry' && perms.newEntry && (
-        <NewEntryForm
-          user={user}
-          onRecordSaved={() => {
-            fetchRecentSummary();
-            setActiveTab('previous_records');
-          }}
-        />
+        <div className="space-y-4">
+          <div className="flex items-center justify-between bg-white rounded-2xl border border-slate-200 px-5 py-3 shadow-2xs">
+            <div className="text-xs font-semibold text-slate-700">
+              {editingRecord
+                ? `Editing ${editingRecord.application_ref || editingRecord.sample_id} (${editingRecord.workflow_status === 'returned_for_correction' ? 'Returned for Correction' : 'Draft'})`
+                : 'New Laboratory Data Entry'}
+            </div>
+            <button
+              onClick={() => {
+                setEditingRecord(null);
+                setActiveTab(editingRecord ? 'submitted_applications' : 'dashboard');
+              }}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+            >
+              &larr; {editingRecord ? 'Back to Submitted Applications' : 'Back to Dashboard'}
+            </button>
+          </div>
+          <NewEntryForm
+            key={editingRecord?.id || 'new'}
+            user={user}
+            editRecord={editingRecord}
+            onCancelEdit={() => {
+              setEditingRecord(null);
+              setActiveTab('submitted_applications');
+            }}
+            onRecordSaved={() => {
+              setEditingRecord(null);
+              fetchRecentSummary();
+              setActiveTab('submitted_applications');
+            }}
+          />
+        </div>
       )}
 
       {/* 3. PREVIOUS RECORDS TAB */}
@@ -435,7 +498,39 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           userEmail={userEmail}
           userName={userName}
           plantName={plantName}
-          onNavigateToNewEntry={perms.newEntry ? () => setActiveTab('new_entry') : undefined}
+          onNavigateToNewEntry={
+            perms.newEntry
+              ? () => {
+                  setEditingRecord(null);
+                  setActiveTab('new_entry');
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {/* 3.5 TESTER SUBMITTED APPLICATIONS TRACKING TAB */}
+      {activeTab === 'submitted_applications' && perms.submittedApplications && (
+        <SubmittedApplicationsView
+          userId={userId}
+          onCreateNewEntry={() => {
+            setEditingRecord(null);
+            setActiveTab('new_entry');
+          }}
+          onEditRecord={(rec) => {
+            setEditingRecord(rec);
+            setActiveTab('new_entry');
+          }}
+          onCountsUpdated={setApprovalCounts}
+        />
+      )}
+
+      {/* 3.6 MANAGER LABORATORY APPROVALS TAB */}
+      {activeTab === 'laboratory_approvals' && perms.laboratoryApprovals && (
+        <LaboratoryApprovalsView
+          userId={userId}
+          userRole={user?.role || ''}
+          onCountsUpdated={setApprovalCounts}
         />
       )}
 

@@ -43,6 +43,8 @@ const TAB_TO_PARAM_MAP: Record<DashboardTab, string> = {
   dashboard: 'dashboard',
   new_entry: 'new-entry',
   previous_records: 'previous-records',
+  submitted_applications: 'submitted-applications',
+  laboratory_approvals: 'laboratory-approvals',
   analytics: 'analytics',
   reports: 'reports',
   laboratory_resources: 'laboratory-resources',

@@ -4,6 +4,11 @@ import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import { calculateBoguePhases, calculateCoalMetrics } from '@/lib/laboratory/bogueEngine';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { requireActiveUserSession } from '@/lib/auth/session';
+import {
+  canEditOrDeleteLabRecord,
+  generateApplicationRef,
+  normalizeWorkflowStatus,
+} from '@/lib/laboratory/approvalWorkflow';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -65,27 +70,32 @@ export async function GET(request: Request) {
   }
 }
 
-// POST /api/daily-sheet - Save/Upsert entire daily sheet (Chemical + Mechanical + Coal)
+// POST /api/daily-sheet - Save/Upsert entire daily sheet (Tester only; Draft or Submit for Technical Review)
 export async function POST(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request, []);
+    const auth = await requireActiveUserSession(request, ['tester']);
     if (!auth.ok) return auth.response;
+
+    const user_id = auth.session.sub;
+    const changed_by_name = auth.session.fullName || 'QA Tester';
+    const changed_by_email = auth.session.email || null;
 
     const body = await request.json();
     const {
-      user_id,
       test_date,
       shift = 'General',
-      changed_by_name = 'QA Chemist',
-      changed_by_email = null,
+      intent = 'draft',
       chemicalEntries = [],
       mechanicalEntries = [],
       coalEntries = [],
     } = body;
 
-    if (!user_id || !test_date) {
-      return NextResponse.json({ success: false, error: 'user_id and test_date are mandatory' }, { status: 400 });
+    if (!test_date) {
+      return NextResponse.json({ success: false, error: 'test_date is mandatory' }, { status: 400 });
     }
+
+    const isSubmitting = intent === 'submit';
+    const nowIso = new Date().toISOString();
 
     const supabase = getSupabase();
     let savedChemCount = 0;
@@ -150,9 +160,41 @@ export async function POST(request: Request) {
       const existing = (existingList || []).find((r: any) => r.is_deleted !== true);
 
       if (existing) {
+        const perm = canEditOrDeleteLabRecord(existing, user_id, auth.role, 'edit');
+        if (!perm.allowed) {
+          warnings.push(`${entry.category}: ${perm.error}`);
+          continue;
+        }
+
+        const prevStatus = normalizeWorkflowStatus(existing);
+        const prevRev = Number(existing.revision_number ?? 1);
+        const isResubmit = prevStatus === 'returned_for_correction' && isSubmitting;
+        const nextRev = isResubmit ? prevRev + 1 : prevRev;
+        const nextStatus = isSubmitting ? 'pending_technical_review' : prevStatus;
+        const appRef = existing.application_ref || generateApplicationRef(existing.id);
+
+        const updatePayload = {
+          ...fullPayload,
+          ...(isSubmitting
+            ? {
+                workflow_status: nextStatus,
+                revision_number: nextRev,
+                application_ref: appRef,
+                submitted_by_id: user_id,
+                submitted_by_name: changed_by_name,
+                submitted_at: nowIso,
+                tech_approved_revision: null,
+                qa_approved_revision: null,
+              }
+            : {
+                tech_approved_revision: null,
+                qa_approved_revision: null,
+              }),
+        };
+
         let { data, error } = await supabase
           .from('laboratory_records')
-          .update(fullPayload)
+          .update(updatePayload)
           .eq('id', existing.id)
           .select()
           .single();
@@ -170,23 +212,57 @@ export async function POST(request: Request) {
 
         if (!error && data) {
           savedChemCount++;
+          await supabase
+            .from('laboratory_approval_events')
+            .insert([
+              {
+                record_id: existing.id,
+                application_ref: appRef,
+                sample_id: data.sample_id,
+                revision_number: nextRev,
+                event_type: isResubmit ? 'RESUBMITTED' : isSubmitting ? 'SUBMITTED' : prevStatus === 'returned_for_correction' ? 'CORRECTED' : 'DRAFT_UPDATED',
+                actor_id: user_id,
+                actor_name: changed_by_name,
+                actor_role: auth.role,
+                previous_status: prevStatus,
+                new_status: nextStatus,
+                remarks: isSubmitting ? 'Submitted via Daily Testing Sheet' : 'Saved via Daily Testing Sheet',
+                snapshot: data,
+              },
+            ])
+            .then(() => undefined, () => undefined);
+
           await insertAuditLog({
             supabase,
             recordId: existing.id,
             sampleId: data.sample_id,
-            action: 'UPDATE',
+            action: isResubmit ? 'RECORD_RESUBMITTED' : isSubmitting ? 'RECORD_SUBMITTED' : 'UPDATE',
+            actorRole: auth.role,
             changedById: user_id,
             changedByName: changed_by_name,
             changedByEmail: changed_by_email,
             oldValues: existing,
             newValues: data,
-            reason: 'Updated via Daily Testing Sheet',
+            reason: isSubmitting ? 'Submitted for technical review via Daily Testing Sheet' : 'Updated via Daily Testing Sheet',
           });
         }
       } else {
+        const insertPayload = {
+          ...fullPayload,
+          workflow_status: isSubmitting ? 'pending_technical_review' : 'draft',
+          revision_number: 1,
+          ...(isSubmitting
+            ? {
+                submitted_by_id: user_id,
+                submitted_by_name: changed_by_name,
+                submitted_at: nowIso,
+              }
+            : {}),
+        };
+
         let { data, error } = await supabase
           .from('laboratory_records')
-          .insert([fullPayload])
+          .insert([insertPayload])
           .select()
           .single();
 
@@ -202,17 +278,43 @@ export async function POST(request: Request) {
 
         if (!error && data) {
           savedChemCount++;
+          const appRef = data.application_ref || generateApplicationRef(data.id);
+          if (!data.application_ref && 'workflow_status' in data) {
+            await supabase.from('laboratory_records').update({ application_ref: appRef }).eq('id', data.id);
+          }
+
+          await supabase
+            .from('laboratory_approval_events')
+            .insert([
+              {
+                record_id: data.id,
+                application_ref: appRef,
+                sample_id: data.sample_id,
+                revision_number: 1,
+                event_type: isSubmitting ? 'SUBMITTED' : 'DRAFT_CREATED',
+                actor_id: user_id,
+                actor_name: changed_by_name,
+                actor_role: auth.role,
+                previous_status: isSubmitting ? 'draft' : null,
+                new_status: isSubmitting ? 'pending_technical_review' : 'draft',
+                remarks: isSubmitting ? 'Submitted via Daily Testing Sheet' : 'Draft saved via Daily Testing Sheet',
+                snapshot: data,
+              },
+            ])
+            .then(() => undefined, () => undefined);
+
           await insertAuditLog({
             supabase,
             recordId: data.id,
             sampleId: data.sample_id,
-            action: 'CREATE',
+            action: isSubmitting ? 'RECORD_SUBMITTED' : 'DRAFT_CREATED',
+            actorRole: auth.role,
             changedById: user_id,
             changedByName: changed_by_name,
             changedByEmail: changed_by_email,
             oldValues: null,
             newValues: data,
-            reason: 'Initial Daily Testing Sheet entry',
+            reason: isSubmitting ? 'Submitted for technical review via Daily Testing Sheet' : 'Initial Daily Testing Sheet draft',
           });
         }
       }

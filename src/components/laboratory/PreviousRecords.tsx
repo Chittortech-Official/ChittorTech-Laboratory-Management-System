@@ -12,6 +12,7 @@ import { generateSingleRecordPdf, exportToCsv, exportToExcel, buildExcelFilename
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { getRolePermissions } from '@/lib/auth/permissions';
+import { canEditOrDeleteLabRecord, getWorkflowStatusMeta } from '@/lib/laboratory/approvalWorkflow';
 
 interface PreviousRecordsProps {
   userId: string;
@@ -454,6 +455,9 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                   <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     Category
                   </th>
+                  <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                    Workflow Status
+                  </th>
                   {/* The 11 Chemical Parameters in Exact Sequence */}
                   {CHEMICAL_PARAMETERS.map((p) => (
                     <th
@@ -511,6 +515,19 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-800 text-white shadow-2xs">
                           {r.category}
                         </span>
+                      </td>
+
+                      {/* Workflow Approval Status */}
+                      <td className="py-3 px-3 whitespace-nowrap border-r border-b border-slate-200">
+                        {(() => {
+                          const wfMeta = getWorkflowStatusMeta(r);
+                          return (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${wfMeta.badgeClass}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${wfMeta.dotClass}`} />
+                              {wfMeta.shortLabel}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* 11 Chemical Parameter Values */}
@@ -577,26 +594,26 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                               <Download className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {perms.newEntry && (
-                            <>
-                              <button
-                                onClick={() => handleOpenEdit(r)}
-                                title="Edit Test Record (Requires Reason)"
-                                className="p-1.5 text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setDeletingId(r.id);
-                                  setDeleteReason('');
-                                }}
-                                title="Archive / Delete Record (Requires Reason)"
-                                className="p-1.5 text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                          {canEditOrDeleteLabRecord(r, userId, user?.role || '', 'edit').allowed && (
+                            <button
+                              onClick={() => handleOpenEdit(r)}
+                              title="Edit Draft / Returned Record (Requires Reason)"
+                              className="p-1.5 text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canEditOrDeleteLabRecord(r, userId, user?.role || '', 'delete').allowed && (
+                            <button
+                              onClick={() => {
+                                setDeletingId(r.id);
+                                setDeleteReason('');
+                              }}
+                              title="Archive / Delete Draft Record (Requires Reason)"
+                              className="p-1.5 text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
                       </td>

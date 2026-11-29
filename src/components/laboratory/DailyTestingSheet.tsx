@@ -575,7 +575,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
     return { chemEntries, mechEntries, coalEntries };
   }, [chemGrid, mechGrid, coalGrid, coalCalculated]);
 
-  const handleConfirmSave = async () => {
+  const handleConfirmSave = async (intent: 'draft' | 'submit' = 'draft') => {
     if (!user) return;
     setIsSaving(true);
     setError(null);
@@ -587,6 +587,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
           user_id: user.id,
           test_date: testDate,
           shift,
+          intent,
           changed_by_name: user.fullName || 'QA Chemist',
           changed_by_email: user.email || null,
           chemicalEntries: preparedSummary.chemEntries,
@@ -602,8 +603,8 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
       setShowReview(false);
       showSuccess({
         type: 'create',
-        title: 'Daily Sheet Saved',
-        message: `Saved ${data.savedChemCount} Chemical, ${data.savedMechCount} Mechanical, and ${data.savedCoalCount} Coal entries.`,
+        title: intent === 'submit' ? 'Laboratory Record Submitted Successfully' : 'Laboratory Draft Saved Successfully',
+        message: `Saved ${data.savedChemCount} Chemical, ${data.savedMechCount} Mechanical, and ${data.savedCoalCount} Coal entries${intent === 'submit' ? ' for Technical Review' : ' as Draft'}.`,
         description: `Testing Date: ${formatDateDDMMYYYY(testDate)} (${shift})`,
       });
       if (onSaved) onSaved();
@@ -1164,12 +1165,21 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
               </button>
               <button
                 type="button"
-                onClick={handleConfirmSave}
+                onClick={() => handleConfirmSave('draft')}
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-800 bg-slate-200 hover:bg-slate-300 rounded-xl disabled:opacity-50"
+              >
+                {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>Save as Draft</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmSave('submit')}
                 disabled={isSaving}
                 className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50"
               >
-                {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>{isSaving ? 'Saving to Supabase...' : 'Confirm & Save Daily Sheet'}</span>
+                {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{isSaving ? 'Submitting...' : 'Submit for Technical Review'}</span>
               </button>
             </div>
           </div>

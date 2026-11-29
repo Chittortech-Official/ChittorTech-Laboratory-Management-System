@@ -43,6 +43,60 @@ export interface AccountRequestRecord extends AccountRequestPayload {
   adminNotes?: string;
 }
 
+export type WorkflowStatus =
+  | 'draft'
+  | 'pending_technical_review'
+  | 'pending_qa_approval'
+  | 'returned_for_correction'
+  | 'finalized'
+  | 'legacy';
+
+export type ApprovalAction =
+  | 'submit'
+  | 'resubmit'
+  | 'tech_approve'
+  | 'tech_return'
+  | 'qa_approve'
+  | 'qa_return';
+
+export interface ApprovalEvent {
+  id: string;
+  record_id: string;
+  application_ref?: string | null;
+  sample_id?: string | null;
+  revision_number: number;
+  event_type:
+    | 'DRAFT_CREATED'
+    | 'DRAFT_UPDATED'
+    | 'SUBMITTED'
+    | 'TECH_APPROVED'
+    | 'TECH_RETURNED'
+    | 'QA_APPROVED'
+    | 'QA_RETURNED'
+    | 'CORRECTED'
+    | 'RESUBMITTED'
+    | 'FINALIZED_LOCKED';
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  previous_status?: string | null;
+  new_status: string;
+  remarks?: string | null;
+  snapshot?: Record<string, any> | null;
+  created_at: string;
+}
+
+export interface ApprovalCounts {
+  draft: number;
+  pending_technical_review: number;
+  pending_qa_approval: number;
+  returned_for_correction: number;
+  finalized: number;
+  legacy: number;
+  total_submitted: number;
+  attention_count: number;
+}
+
 /**
  * Laboratory Chemical Analysis Test Record
  */
@@ -70,6 +124,30 @@ export interface LaboratoryRecord {
   lv?: number | null; // Liquid Value
   total_oxides?: number | null;
   notes?: string | null;
+  // Step 4 Three-Level Approval Workflow Fields
+  workflow_status?: WorkflowStatus;
+  revision_number?: number;
+  application_ref?: string | null;
+  submitted_by_id?: string | null;
+  submitted_by_name?: string | null;
+  submitted_at?: string | null;
+  tech_reviewed_by_id?: string | null;
+  tech_reviewed_by_name?: string | null;
+  tech_reviewed_at?: string | null;
+  tech_remarks?: string | null;
+  tech_approved_revision?: number | null;
+  qa_reviewed_by_id?: string | null;
+  qa_reviewed_by_name?: string | null;
+  qa_reviewed_at?: string | null;
+  qa_remarks?: string | null;
+  qa_approved_revision?: number | null;
+  returned_by_id?: string | null;
+  returned_by_name?: string | null;
+  returned_by_role?: string | null;
+  returned_at?: string | null;
+  return_remarks?: string | null;
+  finalized_at?: string | null;
+  is_locked?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -104,6 +182,8 @@ export type DashboardTab =
   | 'dashboard'
   | 'new_entry'
   | 'previous_records'
+  | 'submitted_applications'
+  | 'laboratory_approvals'
   | 'analytics'
   | 'reports'
   | 'laboratory_resources'
