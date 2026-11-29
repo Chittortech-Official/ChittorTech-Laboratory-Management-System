@@ -15,7 +15,6 @@ import { AnalyticsView } from './AnalyticsView';
 import { ReportsView } from './ReportsView';
 import { LaboratoryResourcesView } from './LaboratoryResourcesView';
 import { KnowledgeCentreView } from '../knowledge/KnowledgeCentreView';
-import { AiAssistantComingSoon } from '../knowledge/AiAssistantComingSoon';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { FolderKanban, BookOpen } from 'lucide-react';
@@ -75,7 +74,6 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     { id: 'reports', label: 'Reports & Downloads', icon: <FileText className="w-4 h-4" /> },
     { id: 'laboratory_resources', label: 'Laboratory Resources', icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'knowledge_centre', label: 'Knowledge & Compliance Centre', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: <Sparkles className="w-4 h-4" /> },
   ];
 
   return (
@@ -378,15 +376,6 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           userId={userId}
           userName={userName}
           userRole={user?.role}
-        />
-      )}
-
-      {/* 5.7 AI ASSISTANT TAB (ENTERPRISE PREMIUM REQUIRED) */}
-      {activeTab === 'ai_assistant' && (
-        <AiAssistantComingSoon
-          onOpenKnowledgeCentre={() => setActiveTab('knowledge_centre')}
-          onBackToDashboard={() => setActiveTab('dashboard')}
-          onRequestUpgrade={onContactSupport}
         />
       )}
 

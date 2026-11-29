@@ -10,6 +10,7 @@ import { Header } from '@/components/common/Header';
 import { DesktopOnlyGuard } from '@/components/common/DesktopOnlyGuard';
 import { ContactSupportModal } from '@/components/support/ContactSupportModal';
 import { LaboratoryDashboard } from '@/components/laboratory/LaboratoryDashboard';
+import { FloatingAiChatbot } from '@/components/knowledge/FloatingAiChatbot';
 import { DashboardTab } from '@/types';
 
 const TAB_PARAM_MAP: Record<string, DashboardTab> = {
@@ -27,9 +28,9 @@ const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   'laboratory-resources': 'laboratory_resources',
   knowledge_centre: 'knowledge_centre',
   'knowledge-centre': 'knowledge_centre',
-  ai_assistant: 'ai_assistant',
-  'ai-assistant': 'ai_assistant',
-  assistant: 'ai_assistant',
+  ai_assistant: 'dashboard',
+  'ai-assistant': 'dashboard',
+  assistant: 'dashboard',
   email_reports: 'reports',
   'email-reports': 'reports',
   settings: 'settings',
@@ -361,6 +362,11 @@ function HomePageContent() {
         isOpen={isSupportOpen}
         onClose={() => setIsSupportOpen(false)}
         user={user}
+      />
+
+      <FloatingAiChatbot
+        onOpenKnowledgeCentre={() => handleTabChange('knowledge_centre')}
+        onRequestUpgrade={() => setIsSupportOpen(true)}
       />
     </DesktopOnlyGuard>
   );
