@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { ApprovalAction, WorkflowStatus } from '@/types';
-import { insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { validateWorkflowTransition } from '@/lib/laboratory/approvalWorkflow';
 
 function getSupabase() {
@@ -24,15 +23,6 @@ const VALID_ACTIONS = new Set<ApprovalAction>([
   'qa_approve',
   'qa_return',
 ]);
-
-const ACTION_TO_AUDIT: Record<ApprovalAction, Parameters<typeof insertAuditLog>[0]['action']> = {
-  submit: 'RECORD_SUBMITTED',
-  resubmit: 'RECORD_RESUBMITTED',
-  tech_approve: 'TECH_APPROVED',
-  tech_return: 'TECH_RETURNED',
-  qa_approve: 'RECORD_FINALIZED',
-  qa_return: 'QA_RETURNED',
-};
 
 // POST /api/approvals/[id]/transition - Atomic three-level workflow transition
 export async function POST(
@@ -59,6 +49,17 @@ export async function POST(
 
     if (!VALID_ACTIONS.has(action)) {
       return NextResponse.json({ success: false, error: 'Invalid workflow transition action.' }, { status: 400 });
+    }
+
+    if (!expectedStatus || expectedRevision === null || isNaN(expectedRevision)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'CONCURRENCY_PARAMS_REQUIRED',
+          error: 'expectedStatus and expectedRevision are mandatory for workflow transitions.',
+        },
+        { status: 400 }
+      );
     }
 
     const actorId = auth.session.sub;

@@ -102,6 +102,8 @@ export async function POST(request: Request) {
     let savedMechCount = 0;
     let savedCoalCount = 0;
     const warnings: string[] = [];
+    const chemIdByCategory: Record<string, string> = {};
+    let primaryRecordId: string | null = null;
 
     // 1. Save / Upsert Chemical Analysis entries (by user_id + test_date + category)
     for (const entry of chemicalEntries) {
@@ -212,6 +214,8 @@ export async function POST(request: Request) {
 
         if (!error && data) {
           savedChemCount++;
+          chemIdByCategory[entry.category] = data.id;
+          if (!primaryRecordId) primaryRecordId = data.id;
           await supabase
             .from('laboratory_approval_events')
             .insert([
@@ -278,6 +282,8 @@ export async function POST(request: Request) {
 
         if (!error && data) {
           savedChemCount++;
+          chemIdByCategory[entry.category] = data.id;
+          if (!primaryRecordId) primaryRecordId = data.id;
           const appRef = data.application_ref || generateApplicationRef(data.id);
           if (!data.application_ref && 'workflow_status' in data) {
             await supabase.from('laboratory_records').update({ application_ref: appRef }).eq('id', data.id);
@@ -322,11 +328,13 @@ export async function POST(request: Request) {
 
     // 2. Save / Upsert Mechanical Analysis entries
     for (const m of mechanicalEntries) {
+      const linkedRecordId = chemIdByCategory[m.category] || primaryRecordId;
       const payload = {
         user_id,
         test_date,
         category: m.category,
         shift,
+        ...(linkedRecordId ? { linked_record_id: linkedRecordId } : {}),
         residue_45: toNum(m.residue_45),
         residue_90: toNum(m.residue_90),
         residue_212: toNum(m.residue_212),
@@ -396,6 +404,7 @@ export async function POST(request: Request) {
         user_id,
         test_date,
         coal_stream: c.coal_stream,
+        ...(primaryRecordId ? { linked_record_id: primaryRecordId } : {}),
         im_pct: im,
         vm_pct: vm,
         ash_pct: ash,

@@ -66,10 +66,14 @@ begin
     ) into v_had_mech_wf;
 
     alter table public.mechanical_test_records
+      add column if not exists linked_record_id uuid references public.laboratory_records(id) on delete set null,
       add column if not exists workflow_status text not null default 'draft',
       add column if not exists revision_number integer not null default 1,
       add column if not exists finalized_at timestamp with time zone,
       add column if not exists is_locked boolean not null default false;
+
+    create index if not exists idx_mech_records_linked_record
+      on public.mechanical_test_records (linked_record_id);
 
     if not v_had_mech_wf then
       update public.mechanical_test_records
@@ -85,10 +89,14 @@ begin
     ) into v_had_coal_wf;
 
     alter table public.coal_test_records
+      add column if not exists linked_record_id uuid references public.laboratory_records(id) on delete set null,
       add column if not exists workflow_status text not null default 'draft',
       add column if not exists revision_number integer not null default 1,
       add column if not exists finalized_at timestamp with time zone,
       add column if not exists is_locked boolean not null default false;
+
+    create index if not exists idx_coal_records_linked_record
+      on public.coal_test_records (linked_record_id);
 
     if not v_had_coal_wf then
       update public.coal_test_records
@@ -291,7 +299,16 @@ declare
   v_audit_action text;
   v_app_ref text;
   v_clean_remarks text := nullif(trim(coalesce(p_remarks, '')), '');
+  v_mech_snapshot jsonb := '[]'::jsonb;
+  v_coal_snapshot jsonb := '[]'::jsonb;
 begin
+  if p_expected_status is null or p_expected_revision is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'CONCURRENCY_PARAMS_REQUIRED',
+      'error', 'Expected workflow status and expected revision are mandatory for safe transitions.'
+    );
+  end if;
   -- Verify acting user identity, active status, and authoritative role inside trusted DB path
   select role, is_active
   into v_db_role, v_db_active
@@ -396,7 +413,16 @@ begin
       submitted_by_id = p_actor_id,
       submitted_by_name = p_actor_name,
       submitted_at = v_now,
+      -- Clear previous revision's current-cycle reviewer fields (full history remains in laboratory_approval_events)
+      tech_reviewed_by_id = null,
+      tech_reviewed_by_name = null,
+      tech_reviewed_at = null,
+      tech_remarks = null,
       tech_approved_revision = null,
+      qa_reviewed_by_id = null,
+      qa_reviewed_by_name = null,
+      qa_reviewed_at = null,
+      qa_remarks = null,
       qa_approved_revision = null,
       updated_at = v_now
     where id = p_record_id
@@ -534,7 +560,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'UNKNOWN_ACTION', 'error', 'Unsupported workflow transition action.');
   end if;
 
-  -- Synchronize matching mechanical_test_records (same user, date, category) if non-legacy & unlocked
+  -- Synchronize strictly linked mechanical_test_records and coal_test_records via linked_record_id
   if to_regclass('public.mechanical_test_records') is not null then
     update public.mechanical_test_records
     set
@@ -543,15 +569,37 @@ begin
       finalized_at = case when v_next_status = 'finalized' then v_now else finalized_at end,
       is_locked = (v_next_status = 'finalized'),
       updated_at = v_now
-    where user_id = v_rec.user_id
-      and test_date = v_rec.test_date
-      and category = v_rec.category
+    where linked_record_id = v_rec.id
       and is_deleted = false
       and is_locked = false
       and workflow_status <> 'legacy';
+
+    select coalesce(jsonb_agg(to_jsonb(m)), '[]'::jsonb)
+    into v_mech_snapshot
+    from public.mechanical_test_records m
+    where m.linked_record_id = v_rec.id and m.is_deleted = false;
   end if;
 
-  -- Append immutable approval event with measurement snapshot
+  if to_regclass('public.coal_test_records') is not null then
+    update public.coal_test_records
+    set
+      workflow_status = v_next_status,
+      revision_number = v_next_revision,
+      finalized_at = case when v_next_status = 'finalized' then v_now else finalized_at end,
+      is_locked = (v_next_status = 'finalized'),
+      updated_at = v_now
+    where linked_record_id = v_rec.id
+      and is_deleted = false
+      and is_locked = false
+      and workflow_status <> 'legacy';
+
+    select coalesce(jsonb_agg(to_jsonb(c)), '[]'::jsonb)
+    into v_coal_snapshot
+    from public.coal_test_records c
+    where c.linked_record_id = v_rec.id and c.is_deleted = false;
+  end if;
+
+  -- Append immutable approval event with complete measurement snapshot (Chemical + Mechanical + Coal)
   insert into public.laboratory_approval_events (
     record_id,
     application_ref,
@@ -578,7 +626,11 @@ begin
     v_rec.workflow_status,
     v_next_status,
     v_clean_remarks,
-    to_jsonb(v_updated),
+    jsonb_build_object(
+      'chemical', to_jsonb(v_updated),
+      'mechanical', v_mech_snapshot,
+      'coal', v_coal_snapshot
+    ),
     v_now
   );
 

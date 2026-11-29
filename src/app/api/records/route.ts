@@ -484,6 +484,18 @@ export async function PUT(request: Request) {
           submitted_by_id: actorId,
           submitted_by_name: actorName,
           submitted_at: nowIso,
+          ...(isResubmit
+            ? {
+                tech_reviewed_by_id: null,
+                tech_reviewed_by_name: null,
+                tech_reviewed_at: null,
+                tech_remarks: null,
+                qa_reviewed_by_id: null,
+                qa_reviewed_by_name: null,
+                qa_reviewed_at: null,
+                qa_remarks: null,
+              }
+            : {}),
           tech_approved_revision: null,
           qa_approved_revision: null,
         }
@@ -505,13 +517,16 @@ export async function PUT(request: Request) {
     // Compute field-level diff
     const changedFields = computeRecordDiff(existingRecord, fullUpdatePayload);
 
+    // Atomic status-guarded update prevents concurrent overwrites after submission or approval
     let { data, error } = await supabase
       .from('laboratory_records')
       .update(fullUpdatePayload)
       .eq('id', id)
       .eq('user_id', actorId)
+      .eq('is_locked', false)
+      .in('workflow_status', ['draft', 'returned_for_correction'])
       .select()
-      .single();
+      .maybeSingle();
 
     if (error && (error.code === '42703' || error.message?.includes('k2o') || error.message?.includes('na2o') || error.message?.includes('free_lime'))) {
       const retry = await supabase
@@ -520,7 +535,7 @@ export async function PUT(request: Request) {
         .eq('id', id)
         .eq('user_id', actorId)
         .select()
-        .single();
+        .maybeSingle();
       data = retry.data;
       error = retry.error;
     }
@@ -528,6 +543,17 @@ export async function PUT(request: Request) {
     if (error) {
       console.error('Update record error:', error);
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    if (!data) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'CONFLICT_STATUS',
+          error: 'Record was concurrently submitted, approved, or locked and can no longer be modified.',
+        },
+        { status: 409 }
+      );
     }
 
     // Record approval event
