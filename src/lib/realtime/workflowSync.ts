@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 
-export type SyncScope = 'approvals' | 'admin' | 'all';
+export type SyncScope = 'approvals' | 'admin' | 'requests' | 'all';
 
 const CHANNEL_NAME = 'lims-workflow-sync';
 const LOCAL_EVENT = 'lims-workflow-sync-local';
@@ -13,7 +13,7 @@ const LOCAL_EVENT = 'lims-workflow-sync-local';
  * (and same-window event bus) so connected sessions re-fetch via their own
  * server-authorized APIs. Never transmits database rows or credentials.
  */
-export function broadcastWorkflowSync(scope: 'approvals' | 'admin'): void {
+export function broadcastWorkflowSync(scope: 'approvals' | 'admin' | 'requests'): void {
   if (typeof window === 'undefined') return;
 
   try {

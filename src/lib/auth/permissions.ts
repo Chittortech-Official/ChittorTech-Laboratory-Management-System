@@ -6,6 +6,7 @@ export interface RolePermissionSet {
   previousRecords: boolean;
   submittedApplications: boolean;
   laboratoryApprovals: boolean;
+  laboratoryRequests: boolean;
   analytics: boolean;
   reports: boolean;
   resources: boolean;
@@ -24,6 +25,7 @@ const MINIMAL_UNRESOLVED_PERMISSIONS: RolePermissionSet = {
   previousRecords: false,
   submittedApplications: false,
   laboratoryApprovals: false,
+  laboratoryRequests: false,
   analytics: false,
   reports: false,
   resources: false,
@@ -43,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
     previousRecords: true,
     submittedApplications: true, // Dedicated Tester tracking tab
     laboratoryApprovals: false,  // Manager-only approval tab
+    laboratoryRequests: true,    // New Request + My Assigned Work
     analytics: false,
     reports: true,
     resources: false,
@@ -60,6 +63,7 @@ export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
     previousRecords: true,
     submittedApplications: false,
     laboratoryApprovals: true,
+    laboratoryRequests: true,    // New Request + Feasibility Review + Work Allocation
     analytics: true,
     reports: true,
     resources: true,
@@ -77,6 +81,7 @@ export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
     previousRecords: true,
     submittedApplications: false,
     laboratoryApprovals: true,
+    laboratoryRequests: true,    // New Request + All Requests monitoring
     analytics: true,
     reports: true,
     resources: true,
@@ -117,6 +122,8 @@ export function canAccessDashboardTab(role: string | null | undefined, tab: Dash
       return perms.submittedApplications;
     case 'laboratory_approvals':
       return perms.laboratoryApprovals;
+    case 'laboratory_requests':
+      return perms.laboratoryRequests;
     case 'analytics':
       return perms.analytics;
     case 'reports':

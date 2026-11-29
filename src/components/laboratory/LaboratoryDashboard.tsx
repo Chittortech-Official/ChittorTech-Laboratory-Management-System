@@ -13,6 +13,7 @@ import { NewEntryForm } from './NewEntryForm';
 import { PreviousRecords } from './PreviousRecords';
 import { SubmittedApplicationsView } from './SubmittedApplicationsView';
 import { LaboratoryApprovalsView } from './LaboratoryApprovalsView';
+import { LaboratoryRequestsView } from './LaboratoryRequestsView';
 import { AnalyticsView } from './AnalyticsView';
 import { ReportsView } from './ReportsView';
 import { LaboratoryResourcesView } from './LaboratoryResourcesView';
@@ -22,7 +23,7 @@ import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { getRolePermissions } from '@/lib/auth/permissions';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
-import { FolderKanban, BookOpen, Shield, ClipboardList } from 'lucide-react';
+import { FolderKanban, BookOpen, Shield, ClipboardList, FileCheck2 } from 'lucide-react';
 
 interface LaboratoryDashboardProps {
   activeTab?: DashboardTab;
@@ -51,20 +52,36 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [loadingRecent, setLoadingRecent] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [approvalCounts, setApprovalCounts] = useState<ApprovalCounts | null>(null);
+  const [requestsBadgeCount, setRequestsBadgeCount] = useState(0);
   const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
 
   const fetchApprovalBadgeCounts = React.useCallback(async () => {
     if (!userId) return;
     try {
-      const appRes = await fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' });
+      const [appRes, reqRes] = await Promise.all([
+        fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' }),
+        fetch('/api/laboratory-requests?summaryOnly=true', { cache: 'no-store' }),
+      ]);
       if (appRes.ok) {
         const appData = await appRes.json();
         if (appData?.counts) {
           setApprovalCounts(appData.counts);
         }
       }
+      if (reqRes.ok) {
+        const reqData = await reqRes.json();
+        if (reqData?.counts) {
+          const badge =
+            user?.role === 'technical_manager'
+              ? (reqData.counts.pending_review || 0) + (reqData.counts.approved || 0)
+              : user?.role === 'tester'
+              ? reqData.counts.my_assigned || 0
+              : reqData.counts.pending_review || 0;
+          setRequestsBadgeCount(badge);
+        }
+      }
     } catch {}
-  }, [userId]);
+  }, [userId, user?.role]);
 
   const fetchRecentSummary = async () => {
     setLoadingRecent(true);
@@ -93,10 +110,9 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
   useEffect(() => {
     if (!userId) return;
+    fetchApprovalBadgeCounts();
     if (activeTab === 'dashboard') {
       fetchRecentSummary();
-    } else {
-      fetchApprovalBadgeCounts();
     }
   }, [userId, activeTab, fetchApprovalBadgeCounts]);
 
@@ -107,6 +123,10 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     } else {
       fetchApprovalBadgeCounts();
     }
+  });
+
+  useWorkflowSync('requests', () => {
+    fetchApprovalBadgeCounts();
   });
 
   const perms = getRolePermissions(user?.role);
@@ -137,6 +157,16 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             label: 'Laboratory Approvals',
             icon: <ShieldCheck className="w-4 h-4" />,
             badge: approvalCounts?.attention_count || 0,
+          },
+        ]
+      : []),
+    ...(perms.laboratoryRequests
+      ? [
+          {
+            id: 'laboratory_requests' as DashboardTab,
+            label: 'Laboratory Requests',
+            icon: <FileCheck2 className="w-4 h-4" />,
+            badge: requestsBadgeCount,
           },
         ]
       : []),
@@ -446,6 +476,14 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           userId={userId}
           userRole={user?.role || ''}
           onCountsUpdated={setApprovalCounts}
+        />
+      )}
+
+      {/* 3.7 LABORATORY SERVICE REQUESTS & FEASIBILITY REVIEW TAB */}
+      {activeTab === 'laboratory_requests' && perms.laboratoryRequests && (
+        <LaboratoryRequestsView
+          user={user}
+          onCountsUpdated={setRequestsBadgeCount}
         />
       )}
 

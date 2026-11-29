@@ -194,6 +194,7 @@ export type DashboardTab =
   | 'previous_records'
   | 'submitted_applications'
   | 'laboratory_approvals'
+  | 'laboratory_requests'
   | 'analytics'
   | 'reports'
   | 'laboratory_resources'
@@ -202,6 +203,87 @@ export type DashboardTab =
   | 'email_reports'
   | 'administration'
   | 'settings';
+
+export type CementProductType = 'OPC Grade 53' | 'OPC Grade 43' | 'PPC' | 'PPC perf. +';
+
+export type ServiceRequestStatus =
+  | 'pending_review'
+  | 'clarification_required'
+  | 'rejected'
+  | 'approved'
+  | 'assigned';
+
+export interface LaboratoryRequestSample {
+  id: string;
+  request_id: string;
+  product_type: CementProductType;
+  sample_lab_id?: string | null;
+  sample_quantity_kg?: number | null;
+  mechanical_tests: string[];
+  chemical_tests: string[];
+  allocation_status: 'unassigned' | 'assigned' | 'in_progress' | 'completed';
+  assigned_tester_id?: string | null;
+  assigned_tester_name?: string | null;
+  assigned_by_id?: string | null;
+  assigned_by_name?: string | null;
+  assignment_date?: string | null;
+  expected_completion_date?: string | null;
+  special_instructions?: string | null;
+  assigned_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceRequestReviewHistoryEntry {
+  action: 'approve' | 'reject' | 'clarify';
+  reviewer_id: string;
+  reviewer_name: string;
+  reviewer_role: string;
+  review_date: string;
+  remarks?: string | null;
+  timestamp: string;
+}
+
+export interface LaboratoryServiceRequest {
+  id: string;
+  request_number: string;
+  request_date: string;
+  lab_address: string;
+  bis_week_number: number;
+  requester_type: 'internal' | 'external';
+  customer_name: string;
+  department: string;
+  customer_contact?: string | null;
+  sample_details: string;
+  test_witness_required: boolean;
+  remnant_return_required: boolean;
+  conformity_statement_required: boolean;
+  customer_acknowledgement?: string | null;
+  customer_ack_date?: string | null;
+  status: ServiceRequestStatus;
+  created_by_id: string;
+  created_by_name: string;
+  created_by_role: string;
+  review_date?: string | null;
+  reviewed_by_id?: string | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  manpower_available?: 'Yes' | 'No' | null;
+  equipment_status?: 'OK' | 'Not OK' | null;
+  reagents_available?: 'Yes' | 'No' | null;
+  conformity_confirmed?: 'Yes' | 'No' | null;
+  conformity_specification?: string | null;
+  conformity_decision_rule?: string | null;
+  outsourcing_required?: 'Yes' | 'No' | null;
+  method_deviation?: 'Yes' | 'No' | null;
+  test_witness_confirmed?: 'Yes' | 'No' | null;
+  remnant_return_confirmed?: 'Yes' | 'No' | null;
+  review_remarks?: string | null;
+  review_history?: ServiceRequestReviewHistoryEntry[];
+  samples?: LaboratoryRequestSample[];
+  created_at: string;
+  updated_at: string;
+}
 
 export interface ParameterAnalysis {
   key: ChemicalParameterKey;
