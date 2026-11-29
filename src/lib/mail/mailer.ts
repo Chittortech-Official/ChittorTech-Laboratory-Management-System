@@ -1095,7 +1095,7 @@ export async function sendAccountActivationInviteEmail(input: AccountActivationI
     roleLabel: escapeHtml(input.assignedRoleLabel || 'Tester'),
     plantLabel: escapeHtml(plantLabel),
     loginUrl: escapeHtml(input.loginUrl),
-    temporaryPassword: escapeHtml(input.temporaryPassword),
+    temporaryPassword: String(input.temporaryPassword || ''), // must NOT be HTML-escaped — must match Supabase exactly
     adminNotes: input.adminNotes ? escapeHtml(input.adminNotes) : '',
   };
 
@@ -1342,7 +1342,7 @@ export async function sendPasswordResetLinkEmail(input: {
     fullName: escapeHtml(input.fullName || input.email),
     email: escapeHtml(input.email),
     loginUrl: escapeHtml(input.loginUrl),
-    temporaryPassword: escapeHtml(input.temporaryPassword),
+    temporaryPassword: String(input.temporaryPassword || ''), // must NOT be HTML-escaped — must match Supabase exactly
     initiatedBy: escapeHtml(input.initiatedByName || 'QA Manager'),
   };
 
