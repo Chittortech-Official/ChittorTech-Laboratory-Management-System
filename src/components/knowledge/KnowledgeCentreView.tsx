@@ -72,7 +72,7 @@ interface KnowledgeCentreViewProps {
 export const KnowledgeCentreView: React.FC<KnowledgeCentreViewProps> = ({
   userId,
   userName,
-  userRole = 'qa_engineer',
+  userRole = 'tester',
   externalTarget = null,
 }) => {
   const [section, setSection] = useState<KnowledgeSection>('home');

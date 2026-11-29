@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { checkIpRateLimit, getClientIp } from '@/lib/auth/loginSecurity';
 import { sendDemoRequestEmails } from '@/lib/mail/mailer';
 
 interface DemoRequestBody {
@@ -25,6 +26,13 @@ function generateDemoRequestId(): string {
 
 export async function POST(request: Request) {
   try {
+    const ipRate = await checkIpRateLimit(getClientIp(request));
+    if (!ipRate.allowed) {
+      return NextResponse.json(
+        { success: false, error: `Too many requests. Please wait ${ipRate.retryAfterSeconds} seconds.` },
+        { status: 429 }
+      );
+    }
     const body = (await request.json()) as DemoRequestBody;
 
     const fullName = body.fullName?.trim() || '';

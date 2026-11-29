@@ -4,7 +4,7 @@ import { LaboratoryRecordPayload } from '@/types';
 import { extractNextSampleId } from '@/lib/laboratory/sampleIdHelper';
 import { computeRecordDiff, insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -20,11 +20,10 @@ function getSupabase() {
 // GET /api/records - Retrieve records with filters
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['tester', 'technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
     const category = searchParams.get('category');
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
@@ -32,18 +31,19 @@ export async function GET(request: Request) {
     const limit = searchParams.get('limit');
     const action = searchParams.get('action');
 
-    if (!userId) {
-      return NextResponse.json({ success: false, error: 'User identification required' }, { status: 400 });
-    }
+    // Single-plant visibility: Technical Manager & QA Manager see plant-wide records; Tester sees own records (derived from verified session, never query param)
+    const isManager = auth.role === 'technical_manager' || auth.role === 'qa_manager';
+    const scopedUserId = isManager ? null : auth.session.sub;
 
     const supabase = getSupabase();
 
     // Fast action: retrieve only next sequential sample ID from database
     if (action === 'next-sample-id') {
-      const { data, error } = await supabase
-        .from('laboratory_records')
-        .select('sample_id')
-        .eq('user_id', userId);
+      let nextQuery = supabase.from('laboratory_records').select('sample_id');
+      if (scopedUserId) {
+        nextQuery = nextQuery.eq('user_id', scopedUserId);
+      }
+      const { data, error } = await nextQuery;
 
       if (error) {
         return NextResponse.json({ success: true, nextSampleId: 'Sample-1' });
@@ -60,9 +60,12 @@ export async function GET(request: Request) {
     let query = supabase
       .from('laboratory_records')
       .select('*')
-      .eq('user_id', userId)
       .order('test_date', { ascending: false })
       .order('created_at', { ascending: false });
+
+    if (scopedUserId) {
+      query = query.eq('user_id', scopedUserId);
+    }
 
     if (category && category !== 'All') {
       query = query.eq('category', category);
@@ -136,7 +139,7 @@ export async function GET(request: Request) {
 // POST /api/records - Insert new laboratory test record
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, []);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
@@ -289,7 +292,7 @@ export async function POST(request: Request) {
 // PUT /api/records - Update an existing laboratory record (Requires Reason for Change under NABL Clause 7.5)
 export async function PUT(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, []);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
@@ -416,7 +419,7 @@ export async function PUT(request: Request) {
 // DELETE /api/records - Soft-delete / archive an existing record (Requires Reason under NABL Clause 7.5)
 export async function DELETE(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, []);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);

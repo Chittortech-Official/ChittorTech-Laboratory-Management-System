@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 const smtpHost = process.env.SMTP_HOST || 'smtpout.secureserver.net';
 const smtpPort = parseInt(process.env.SMTP_PORT || '465', 10);
@@ -10,7 +10,7 @@ const senderEmail = process.env.SENDER_EMAIL || process.env.SMTP_FROM || 'contac
 
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
@@ -44,6 +44,23 @@ export async function POST(request: Request) {
       },
     });
 
+    const safePlantName = String(plantName || 'ChittorTech QA Laboratory')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeReportPeriod = String(reportPeriod || 'All Records')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeRecordCount = String(Number(recordCount) || 0);
+    const safeMessage = message
+      ? String(message)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>')
+      : '';
+
     const htmlContent = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"></head>
@@ -64,21 +81,20 @@ export async function POST(request: Request) {
     <div style="padding: 26px 28px; color: #334155; line-height: 1.6;">
       <p style="margin-top: 0; font-size: 14px;">Hello,</p>
       <p style="font-size: 14px;">
-        Please find attached the official <strong>ChittorTech QA Laboratory Chemical Analysis Report</strong> for <strong>${plantName}</strong>.
+        Please find attached the official <strong>ChittorTech QA Laboratory Chemical Analysis Report</strong> for <strong>${safePlantName}</strong>.
       </p>
 
       <div style="margin: 18px 0; padding: 14px 16px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px;">
-        <div style="margin-bottom: 4px;"><strong>Reporting Period:</strong> ${reportPeriod}</div>
-        <div style="margin-bottom: 4px;"><strong>Total Logged Samples:</strong> ${recordCount} records</div>
+        <div style="margin-bottom: 4px;"><strong>Reporting Period:</strong> ${safeReportPeriod}</div>
+        <div style="margin-bottom: 4px;"><strong>Total Logged Samples:</strong> ${safeRecordCount} records</div>
         <div><strong>Parameters Evaluated:</strong> LOI, IR, SO₃, CaO, SiO₂, Al₂O₃, Fe₂O₃, MgO, Cl⁻</div>
       </div>
 
-      ${
-        message
-          ? `<div style="margin: 18px 0; padding: 12px 14px; background-color: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; font-size: 13px; color: #1e3a8a;">
-              <strong>Sender Note:</strong><br/>${message.replace(/\n/g, '<br/>')}
+      ${safeMessage
+        ? `<div style="margin: 18px 0; padding: 12px 14px; background-color: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; font-size: 13px; color: #1e3a8a;">
+              <strong>Sender Note:</strong><br/>${safeMessage}
             </div>`
-          : ''
+        : ''
       }
 
       <p style="font-size: 13px; color: #64748b; margin-bottom: 0;">

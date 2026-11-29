@@ -5,11 +5,19 @@ import {
   clearSessionCookie,
   createSignedSessionToken,
   extractCookieValue,
+  isSessionRevoked,
+  registerUserSession,
+  revokeSessionBySid,
   SESSION_COOKIE_NAME,
   SESSION_DURATION_MS,
   sessionToUserProfile,
   verifySignedSessionToken,
 } from '@/lib/auth/session';
+import {
+  DEFAULT_COMPANY_NAME,
+  DEFAULT_PLANT_NAME,
+  resolveUserRoleAndStatus,
+} from '@/lib/auth/roleStore';
 import { UserProfile } from '@/types';
 
 function getServerSupabaseConfig() {
@@ -36,16 +44,18 @@ function buildProfileFromSupabaseUser(u: {
   return {
     id: u.id,
     email: u.email || '',
-    fullName: u.user_metadata?.full_name || u.email?.split('@')[0] || 'QA Engineer',
-    role: u.user_metadata?.role || 'qa_engineer',
-    companyName: u.user_metadata?.company_name || 'Industrial Facility',
-    plantName: u.user_metadata?.plant_name || 'Main QA Lab',
-    designation: u.user_metadata?.designation || 'Quality Engineer',
+    fullName: u.user_metadata?.full_name || u.email?.split('@')[0] || 'QA Personnel',
+    role: 'tester',
+    isActive: true,
+    mustChangePassword: Boolean(u.user_metadata?.must_change_password),
+    companyName: u.user_metadata?.company_name || DEFAULT_COMPANY_NAME,
+    plantName: u.user_metadata?.plant_name || DEFAULT_PLANT_NAME,
+    designation: u.user_metadata?.designation || 'Quality Assurance Personnel',
     createdAt: u.created_at,
   };
 }
 
-// GET /api/auth/session - Validate current 24h session without extending its expiry
+// GET /api/auth/session - Validate current 24h session & resolve authoritative DB role
 export async function GET(request: Request) {
   const cookieToken = extractCookieValue(request.headers.get('cookie'), SESSION_COOKIE_NAME);
   const verification = verifySignedSessionToken(cookieToken);
@@ -64,11 +74,60 @@ export async function GET(request: Request) {
   }
 
   const { session, remainingMs } = verification;
+  if (await isSessionRevoked(session.sid, session.sub, session.loginAt)) {
+    const response = NextResponse.json({
+      success: true,
+      authenticated: false,
+      revoked: true,
+      reason: 'Session revoked',
+    });
+    clearSessionCookie(response, request);
+    return response;
+  }
+
+  const resolved = await resolveUserRoleAndStatus({
+    userId: session.sub,
+    email: session.email,
+    fullName: session.fullName,
+  });
+
+  if (!resolved.existsInAuth) {
+    const response = NextResponse.json({
+      success: true,
+      authenticated: false,
+      deleted: true,
+      reason: 'Authentication account no longer exists',
+    });
+    clearSessionCookie(response, request);
+    return response;
+  }
+
+  if (!resolved.isActive) {
+    const response = NextResponse.json(
+      {
+        success: false,
+        authenticated: false,
+        deactivated: true,
+        error: 'Your account has been deactivated by the QA Manager.',
+      },
+      { status: 403 }
+    );
+    clearSessionCookie(response, request);
+    return response;
+  }
+
+  const userProfile: UserProfile = {
+    ...sessionToUserProfile(session),
+    role: resolved.role,
+    isActive: true,
+    mustChangePassword: resolved.mustChangePassword,
+  };
+
   return NextResponse.json({
     success: true,
     authenticated: true,
     expired: false,
-    user: sessionToUserProfile(session),
+    user: userProfile,
     loginAt: session.loginAt,
     expiresAt: session.expiresAt,
     remainingMs,
@@ -111,7 +170,31 @@ export async function POST(request: Request) {
         return res;
       }
 
-      const profile = buildProfileFromSupabaseUser(data.user);
+      const roleInfo = await resolveUserRoleAndStatus({
+        userId: data.user.id,
+        email: data.user.email || '',
+        fullName: data.user.user_metadata?.full_name,
+      });
+
+      if (!roleInfo.isActive) {
+        const res = NextResponse.json(
+          {
+            success: false,
+            authenticated: false,
+            code: 'ACCOUNT_DEACTIVATED',
+            error: 'Your account has been deactivated by the QA Manager.',
+          },
+          { status: 403 }
+        );
+        if (existingCookie) clearSessionCookie(res, request);
+        return res;
+      }
+
+      const profile: UserProfile = {
+        ...buildProfileFromSupabaseUser(data.user),
+        role: roleInfo.role,
+        isActive: true,
+      };
       const lastSignInMs = data.user.last_sign_in_at
         ? new Date(data.user.last_sign_in_at).getTime()
         : NaN;
@@ -152,7 +235,8 @@ export async function POST(request: Request) {
           sub: profile.id,
           email: profile.email,
           fullName: profile.fullName,
-          role: profile.role || 'qa_engineer',
+          role: roleInfo.role,
+          mustChangePassword: Boolean(profile.mustChangePassword),
           companyName: profile.companyName,
           plantName: profile.plantName,
           designation: profile.designation,
@@ -162,6 +246,10 @@ export async function POST(request: Request) {
         },
         nowMs
       );
+
+      if (mode === 'login' || mode === 'restore') {
+        await registerUserSession(payload.sid, profile.id, payload.expiresAt);
+      }
 
       const response = NextResponse.json({
         success: true,
@@ -174,6 +262,13 @@ export async function POST(request: Request) {
       });
       attachSessionCookie(response, token, payload.expiresAt, request, nowMs);
       return response;
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { success: false, authenticated: false, error: 'Authentication service is not configured.' },
+        { status: 503 }
+      );
     }
 
     // Local development fallback when Supabase env vars are not configured
@@ -203,9 +298,9 @@ export async function POST(request: Request) {
       id: rawUser.id,
       email: rawUser.email,
       fullName: rawUser.fullName || rawUser.email.split('@')[0],
-      role: rawUser.role || 'qa_engineer',
-      companyName: rawUser.companyName || 'ChittorTech Cement Works',
-      plantName: rawUser.plantName || 'Chittorgarh Unit 1',
+      role: rawUser.role || 'tester',
+      companyName: rawUser.companyName || DEFAULT_COMPANY_NAME,
+      plantName: rawUser.plantName || DEFAULT_PLANT_NAME,
       designation: rawUser.designation || 'Senior QA / QC Chemist',
       createdAt: rawUser.createdAt || new Date(nowMs).toISOString(),
     };
@@ -215,7 +310,7 @@ export async function POST(request: Request) {
         sub: localProfile.id,
         email: localProfile.email,
         fullName: localProfile.fullName,
-        role: localProfile.role || 'qa_engineer',
+        role: localProfile.role || 'tester',
         companyName: localProfile.companyName,
         plantName: localProfile.plantName,
         designation: localProfile.designation,
@@ -246,8 +341,13 @@ export async function POST(request: Request) {
   }
 }
 
-// DELETE /api/auth/session - Sign out and clear persistent session cookie
+// DELETE /api/auth/session - Sign out, revoke server session, and clear persistent session cookie
 export async function DELETE(request: Request) {
+  const cookieToken = extractCookieValue(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  const verification = verifySignedSessionToken(cookieToken);
+  if (verification.valid) {
+    await revokeSessionBySid(verification.session.sid, 'logout');
+  }
   const response = NextResponse.json({ success: true, authenticated: false });
   clearSessionCookie(response, request);
   return response;

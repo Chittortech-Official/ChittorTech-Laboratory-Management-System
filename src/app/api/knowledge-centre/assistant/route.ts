@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
+import { getRolePermissions } from '@/lib/auth/permissions';
 import { retrieveRelevantKnowledge } from '@/lib/knowledge/knowledgeRetrieval';
 import {
   AiProviderError,
@@ -34,8 +35,14 @@ const IS_ASSISTANT_ENABLED = process.env.ENABLE_AI_ASSISTANT === 'true';
 
 // GET /api/knowledge-centre/assistant - Safe sanitized status & health of Groq + OpenRouter (never leaks keys)
 export async function GET(request: Request) {
-  const auth = requireAuthenticatedSession(request);
+  const auth = await requireActiveUserSession(request);
   if (!auth.ok) return auth.response;
+  if (!getRolePermissions(auth.role).aiAssistant) {
+    return NextResponse.json(
+      { success: false, code: 'FORBIDDEN_ROLE', error: 'AI Assistant access is not permitted for your role.' },
+      { status: 403 }
+    );
+  }
 
   if (!IS_ASSISTANT_ENABLED) {
     return NextResponse.json({
@@ -63,8 +70,14 @@ export async function GET(request: Request) {
 // POST /api/knowledge-centre/assistant - Strict Local-First Search + User-Approved External AI (Groq <-> OpenRouter)
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request);
     if (!auth.ok) return auth.response;
+    if (!getRolePermissions(auth.role).aiAssistant) {
+      return NextResponse.json(
+        { success: false, code: 'FORBIDDEN_ROLE', error: 'AI Assistant access is not permitted for your role.' },
+        { status: 403 }
+      );
+    }
 
     if (!IS_ASSISTANT_ENABLED) {
       return NextResponse.json(

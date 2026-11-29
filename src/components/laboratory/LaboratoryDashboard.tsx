@@ -15,9 +15,11 @@ import { AnalyticsView } from './AnalyticsView';
 import { ReportsView } from './ReportsView';
 import { LaboratoryResourcesView } from './LaboratoryResourcesView';
 import { KnowledgeCentreView } from '../knowledge/KnowledgeCentreView';
+import { AdministrationPanel } from '../admin/AdministrationPanel';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
-import { FolderKanban, BookOpen } from 'lucide-react';
+import { getRolePermissions } from '@/lib/auth/permissions';
+import { FolderKanban, BookOpen, Shield } from 'lucide-react';
 
 interface LaboratoryDashboardProps {
   activeTab?: DashboardTab;
@@ -36,9 +38,9 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const activeTab = externalTab !== undefined ? externalTab : internalTab;
   const setActiveTab = onTabChange || setInternalTab;
 
-  const userId = user?.id || 'plant-engineer-default';
-  const userName = user?.fullName || 'QA Chemist';
-  const userEmail = user?.email || 'contact@chittortech.in';
+  const userId = user?.id || '';
+  const userName = user?.fullName || 'QA User';
+  const userEmail = user?.email || '';
   const plantName = user?.plantName || user?.companyName || 'ChittorTech Materials QA Laboratory';
 
   // Fast recent records fetch for the overview dashboard
@@ -66,14 +68,29 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     fetchRecentSummary();
   }, [userId, activeTab]);
 
+  const perms = getRolePermissions(user?.role);
+
   const navItems: { id: DashboardTab; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'new_entry', label: 'New Laboratory Entry', icon: <PlusCircle className="w-4 h-4" /> },
+    ...(perms.newEntry
+      ? [{ id: 'new_entry' as DashboardTab, label: 'New Laboratory Entry', icon: <PlusCircle className="w-4 h-4" /> }]
+      : []),
     { id: 'previous_records', label: 'Previous Records', icon: <Database className="w-4 h-4" /> },
-    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
-    { id: 'reports', label: 'Reports & Downloads', icon: <FileText className="w-4 h-4" /> },
-    { id: 'laboratory_resources', label: 'Laboratory Resources', icon: <FolderKanban className="w-4 h-4" /> },
-    { id: 'knowledge_centre', label: 'Knowledge & Compliance Centre', icon: <BookOpen className="w-4 h-4" /> },
+    ...(perms.analytics
+      ? [{ id: 'analytics' as DashboardTab, label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> }]
+      : []),
+    ...(perms.reports
+      ? [{ id: 'reports' as DashboardTab, label: 'Reports & Downloads', icon: <FileText className="w-4 h-4" /> }]
+      : []),
+    ...(perms.resources
+      ? [{ id: 'laboratory_resources' as DashboardTab, label: 'Laboratory Resources', icon: <FolderKanban className="w-4 h-4" /> }]
+      : []),
+    ...(perms.knowledgeCentre
+      ? [{ id: 'knowledge_centre' as DashboardTab, label: 'Knowledge & Compliance Centre', icon: <BookOpen className="w-4 h-4" /> }]
+      : []),
+    ...(perms.administration
+      ? [{ id: 'administration' as DashboardTab, label: 'Administration', icon: <Shield className="w-4 h-4" /> }]
+      : []),
   ];
 
   return (
@@ -87,7 +104,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   isActive
                     ? 'bg-[#D6E8FF] text-[#2563EB] shadow-2xs ring-1 ring-[#3B82F6]/25'
                     : 'text-[#64748B] hover:text-[#334155] hover:bg-white/60'
@@ -132,22 +149,28 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               </div>
 
               {/* Quick Actions */}
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={() => setActiveTab('new_entry')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B82F6] px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-[#2563EB] transition-colors"
-                >
-                  <PlusCircle className="h-4 w-4" />
-                  <span>New Chemical Entry</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('reports')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CCFBF1] bg-[#CCFBF1]/60 px-3.5 py-2.5 text-xs font-semibold text-[#0F9D92] hover:bg-[#CCFBF1] transition-colors"
-                >
-                  <Download className="h-4 w-4 text-[#0F9D92]" />
-                  <span>Download PDF</span>
-                </button>
-              </div>
+              {(perms.newEntry || perms.reports) && (
+                <div className="flex items-center gap-2.5">
+                  {perms.newEntry && (
+                    <button
+                      onClick={() => setActiveTab('new_entry')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B82F6] px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-[#2563EB] transition-colors"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      <span>New Chemical Entry</span>
+                    </button>
+                  )}
+                  {perms.reports && (
+                    <button
+                      onClick={() => setActiveTab('reports')}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#CCFBF1] bg-[#CCFBF1]/60 px-3.5 py-2.5 text-xs font-semibold text-[#0F9D92] hover:bg-[#CCFBF1] transition-colors"
+                    >
+                      <Download className="h-4 w-4 text-[#0F9D92]" />
+                      <span>Download PDF</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -226,13 +249,19 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 <div className="py-12 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl">
                   <Beaker className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                   <p className="font-semibold text-slate-600">No test entries saved yet.</p>
-                  <p className="text-slate-400 mt-0.5">Click below to record your first Ball Mill chemical test.</p>
-                  <button
-                    onClick={() => setActiveTab('new_entry')}
-                    className="mt-3 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-                  >
-                    + Add New Entry
-                  </button>
+                  {perms.newEntry ? (
+                    <>
+                      <p className="text-slate-400 mt-0.5">Click below to record your first Ball Mill chemical test.</p>
+                      <button
+                        onClick={() => setActiveTab('new_entry')}
+                        className="mt-3 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                      >
+                        + Add New Entry
+                      </button>
+                    </>
+                  ) : (
+                    <p className="text-slate-400 mt-0.5">Laboratory test entries recorded by testers will appear here.</p>
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto border-t border-slate-300">
@@ -276,60 +305,120 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
             {/* Right: Laboratory Navigation Shortcut Tiles (4 cols) */}
             <div className="lg:col-span-4 space-y-3">
-              <div
-                onClick={() => setActiveTab('new_entry')}
-                className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
-                    <PlusCircle className="w-5 h-5" />
+              {perms.newEntry && (
+                <div
+                  onClick={() => setActiveTab('new_entry')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+                      <PlusCircle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">New Laboratory Entry</h4>
+                      <p className="text-[11px] text-slate-500">Record 9 oxide parameters</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">New Laboratory Entry</h4>
-                    <p className="text-[11px] text-slate-500">Record 9 oxide parameters</p>
-                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-              </div>
+              )}
 
-              <div
-                onClick={() => setActiveTab('analytics')}
-                className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 cursor-pointer transition-all flex items-center justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                    <BarChart3 className="w-5 h-5" />
+              {perms.analytics && (
+                <div
+                  onClick={() => setActiveTab('analytics')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                      <BarChart3 className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Quality Analytics</h4>
+                      <p className="text-[11px] text-slate-500">Trend curves & statistics</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">Quality Analytics</h4>
-                    <p className="text-[11px] text-slate-500">Trend curves & statistics</p>
-                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-              </div>
+              )}
 
-              <div
-                onClick={() => setActiveTab('reports')}
-                className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-400 cursor-pointer transition-all flex items-center justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
-                    <FileText className="w-5 h-5" />
+              {perms.reports && (
+                <div
+                  onClick={() => setActiveTab('reports')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
+                      <FileText className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Reports & Downloads</h4>
+                      <p className="text-[11px] text-slate-500">A4 PDF, CSV, Excel (XLSX)</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">Reports & Downloads</h4>
-                    <p className="text-[11px] text-slate-500">A4 PDF, CSV, Excel (XLSX)</p>
-                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-              </div>
+              )}
+
+              {!perms.newEntry && perms.previousRecords && (
+                <div
+                  onClick={() => setActiveTab('previous_records')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-slate-100 text-slate-700">
+                      <Database className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Previous Records</h4>
+                      <p className="text-[11px] text-slate-500">View authorized test batches</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
+                </div>
+              )}
+
+              {!perms.analytics && perms.knowledgeCentre && (
+                <div
+                  onClick={() => setActiveTab('knowledge_centre')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Knowledge &amp; Compliance</h4>
+                      <p className="text-[11px] text-slate-500">Standards, SOPs &amp; guides</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
+                </div>
+              )}
+
+              {perms.administration && (
+                <div
+                  onClick={() => setActiveTab('administration')}
+                  className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-blue-400 cursor-pointer transition-all flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Administration</h4>
+                      <p className="text-[11px] text-slate-500">Account requests & user roles</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
       {/* 2. NEW LABORATORY ENTRY TAB */}
-      {activeTab === 'new_entry' && (
+      {activeTab === 'new_entry' && perms.newEntry && (
         <NewEntryForm
           user={user}
           onRecordSaved={() => {
@@ -346,17 +435,17 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           userEmail={userEmail}
           userName={userName}
           plantName={plantName}
-          onNavigateToNewEntry={() => setActiveTab('new_entry')}
+          onNavigateToNewEntry={perms.newEntry ? () => setActiveTab('new_entry') : undefined}
         />
       )}
 
       {/* 4. ANALYTICS TAB */}
-      {activeTab === 'analytics' && (
+      {activeTab === 'analytics' && perms.analytics && (
         <AnalyticsView userId={userId} />
       )}
 
       {/* 5. REPORTS & DOWNLOADS TAB */}
-      {activeTab === 'reports' && (
+      {activeTab === 'reports' && perms.reports && (
         <ReportsView
           userId={userId}
           userName={userName}
@@ -366,12 +455,12 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
       )}
 
       {/* 5.5 LABORATORY RESOURCES TAB (PHASE 2 ISO/IEC 17025) */}
-      {activeTab === 'laboratory_resources' && (
+      {activeTab === 'laboratory_resources' && perms.resources && (
         <LaboratoryResourcesView userId={userId} />
       )}
 
       {/* 5.6 KNOWLEDGE & COMPLIANCE CENTRE TAB */}
-      {activeTab === 'knowledge_centre' && (
+      {activeTab === 'knowledge_centre' && perms.knowledgeCentre && (
         <KnowledgeCentreView
           userId={userId}
           userName={userName}
@@ -379,8 +468,13 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
         />
       )}
 
+      {/* 5.8 QA MANAGER ADMINISTRATION TAB */}
+      {activeTab === 'administration' && perms.administration && (
+        <AdministrationPanel currentUserId={userId} />
+      )}
+
       {/* 6. ACCOUNT SETTINGS TAB */}
-      {activeTab === 'settings' && (
+      {activeTab === 'settings' && perms.settings && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6 animate-in fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
@@ -416,7 +510,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                 Supabase Cloud DB Connected
               </p>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">znouayrbfheqqqhlqfuf.supabase.co</p>
+              <p className="text-xs text-slate-400 font-mono mt-0.5">Connected via Environment Configuration</p>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
@@ -425,7 +519,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 <span className="w-2 h-2 rounded-full bg-blue-500"></span>
                 GoDaddy Secure SMTP Relay (SSL: 465)
               </p>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">contact@chittortech.in</p>
+              <p className="text-xs text-slate-400 font-mono mt-0.5">Configured via Server SMTP Relay</p>
             </div>
           </div>
 

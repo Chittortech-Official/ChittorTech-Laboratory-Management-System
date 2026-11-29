@@ -1,8 +1,12 @@
+export type LabRole = 'tester' | 'technical_manager' | 'qa_manager';
+
 export interface UserProfile {
   id: string;
   email: string;
   fullName: string;
-  role?: 'qa_engineer' | 'qc_chemist' | 'lab_manager' | 'plant_head' | 'admin';
+  role?: LabRole | string;
+  isActive?: boolean;
+  mustChangePassword?: boolean;
   companyName?: string;
   plantName?: string;
   designation?: string;
@@ -106,6 +110,7 @@ export type DashboardTab =
   | 'knowledge_centre'
   | 'ai_assistant'
   | 'email_reports'
+  | 'administration'
   | 'settings';
 
 export interface ParameterAnalysis {

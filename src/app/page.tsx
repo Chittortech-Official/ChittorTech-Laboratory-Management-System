@@ -6,11 +6,13 @@ import { useSearchParams } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { InitialPasswordChangeView } from '@/components/auth/InitialPasswordChangeView';
 import { Header } from '@/components/common/Header';
 import { DesktopOnlyGuard } from '@/components/common/DesktopOnlyGuard';
 import { ContactSupportModal } from '@/components/support/ContactSupportModal';
 import { LaboratoryDashboard } from '@/components/laboratory/LaboratoryDashboard';
 import { FloatingAiChatbot } from '@/components/knowledge/FloatingAiChatbot';
+import { canAccessDashboardTab, getRolePermissions } from '@/lib/auth/permissions';
 import { DashboardTab } from '@/types';
 
 const TAB_PARAM_MAP: Record<string, DashboardTab> = {
@@ -33,6 +35,7 @@ const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   assistant: 'dashboard',
   email_reports: 'reports',
   'email-reports': 'reports',
+  administration: 'administration',
   settings: 'settings',
 };
 
@@ -46,6 +49,7 @@ const TAB_TO_PARAM_MAP: Record<DashboardTab, string> = {
   knowledge_centre: 'knowledge-centre',
   ai_assistant: 'ai-assistant',
   email_reports: 'reports',
+  administration: 'administration',
   settings: 'settings',
 };
 
@@ -118,15 +122,29 @@ function HomePageContent() {
     }
   }, [getInitialTab]);
 
+  // Clamp activeTab whenever user role resolves or changes
+  useEffect(() => {
+    if (!mounted || !user) return;
+    if (!canAccessDashboardTab(user.role, activeTab)) {
+      setActiveTab('dashboard');
+      try {
+        sessionStorage.setItem(STORAGE_TAB_KEY, 'dashboard');
+        window.history.replaceState({ tab: 'dashboard' }, '', window.location.pathname);
+      } catch {}
+    }
+  }, [mounted, user, activeTab]);
+
   // Handle browser Back / Forward navigation (popstate)
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
-      const resolvedTab: DashboardTab =
+      const candidateTab: DashboardTab =
         tabParam && TAB_PARAM_MAP[tabParam.toLowerCase()]
           ? TAB_PARAM_MAP[tabParam.toLowerCase()]
           : 'dashboard';
+      const resolvedTab: DashboardTab =
+        user && !canAccessDashboardTab(user.role, candidateTab) ? 'dashboard' : candidateTab;
 
       setActiveTab(resolvedTab);
       try {
@@ -144,7 +162,7 @@ function HomePageContent() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [user]);
 
   // Save scroll position continuously for the currently active tab
   useEffect(() => {
@@ -177,7 +195,10 @@ function HomePageContent() {
   }, [mounted, activeTab]);
 
   // Tab switch handler with URL update, sessionStorage sync, and scroll preservation
-  const handleTabChange = useCallback((newTab: DashboardTab) => {
+  const handleTabChange = useCallback((requestedTab: DashboardTab) => {
+    const newTab: DashboardTab =
+      user && !canAccessDashboardTab(user.role, requestedTab) ? 'dashboard' : requestedTab;
+
     // 1. Save scroll position of current tab before switching
     try {
       sessionStorage.setItem(`${STORAGE_SCROLL_PREFIX}${activeTab}`, String(window.scrollY));
@@ -213,7 +234,7 @@ function HomePageContent() {
         }
       }, 80);
     } catch {}
-  }, [activeTab]);
+  }, [activeTab, user]);
 
   // 1. While Supabase session is being checked and restored on reload, display professional industrial loading screen
   if (!mounted || (loading && !user && !justAuthenticated)) {
@@ -309,13 +330,29 @@ function HomePageContent() {
     );
   }
 
+  // 2.5. Enforce first-login / temporary password replacement before accessing dashboard
+  if (user?.mustChangePassword) {
+    return (
+      <DesktopOnlyGuard>
+        <InitialPasswordChangeView
+          onSignOut={async () => {
+            setJustAuthenticated(false);
+            await logout();
+          }}
+        />
+      </DesktopOnlyGuard>
+    );
+  }
+
   // 3. Authenticated: render protected laboratory dashboard directly without any login flash
+  const perms = getRolePermissions(user?.role);
+
   return (
     <DesktopOnlyGuard>
       <div className="min-h-[100dvh] bg-[#F5F8FC] text-[#334155] flex flex-col justify-between overflow-x-clip">
         <Header
-          onOpenSettings={() => handleTabChange('settings')}
-          onOpenSupport={() => setIsSupportOpen(true)}
+          onOpenSettings={perms.settings ? () => handleTabChange('settings') : undefined}
+          onOpenSupport={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
           onLogout={async () => {
             setJustAuthenticated(false);
             await logout();
@@ -326,7 +363,7 @@ function HomePageContent() {
           <LaboratoryDashboard
             activeTab={activeTab}
             onTabChange={handleTabChange}
-            onContactSupport={() => setIsSupportOpen(true)}
+            onContactSupport={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
           />
         </main>
 
@@ -334,14 +371,18 @@ function HomePageContent() {
           <div className="w-full px-3 sm:px-5 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
             <p className="text-[#64748B]">© {new Date().getFullYear()} ChittorTech QA Laboratory Management System. Official Industrial Build.</p>
             <div className="flex items-center gap-4 text-[#64748B] text-[11px]">
-              <button
-                type="button"
-                onClick={() => setIsSupportOpen(true)}
-                className="text-[#2563EB] hover:underline font-semibold"
-              >
-                Contact Support
-              </button>
-              <span>•</span>
+              {perms.contactSupport && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsSupportOpen(true)}
+                    className="text-[#2563EB] hover:underline font-semibold"
+                  >
+                    Contact Support
+                  </button>
+                  <span>•</span>
+                </>
+              )}
               <span>Industrial QA &bull; ISO / ASTM / BIS Protocol</span>
               <span>•</span>
               <button
@@ -358,16 +399,20 @@ function HomePageContent() {
         </footer>
       </div>
 
-      <ContactSupportModal
-        isOpen={isSupportOpen}
-        onClose={() => setIsSupportOpen(false)}
-        user={user}
-      />
+      {perms.contactSupport && (
+        <ContactSupportModal
+          isOpen={isSupportOpen}
+          onClose={() => setIsSupportOpen(false)}
+          user={user}
+        />
+      )}
 
-      <FloatingAiChatbot
-        onOpenKnowledgeCentre={() => handleTabChange('knowledge_centre')}
-        onRequestUpgrade={() => setIsSupportOpen(true)}
-      />
+      {perms.aiAssistant && (
+        <FloatingAiChatbot
+          onOpenKnowledgeCentre={() => handleTabChange('knowledge_centre')}
+          onRequestUpgrade={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
+        />
+      )}
     </DesktopOnlyGuard>
   );
 }

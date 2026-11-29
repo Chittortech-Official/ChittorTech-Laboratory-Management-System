@@ -10,6 +10,8 @@ import { LaboratoryRecord, ChemicalParameterKey, AuditLogEntry } from '@/types';
 import { CHEMICAL_PARAMETERS, PLANT_CATEGORIES, LAB_SHIFTS } from '@/lib/laboratory/constants';
 import { generateSingleRecordPdf, exportToCsv, exportToExcel, buildExcelFilename, calculateOxideSum, calculateEquivalentAlkali, formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { getRolePermissions } from '@/lib/auth/permissions';
 
 interface PreviousRecordsProps {
   userId: string;
@@ -27,6 +29,8 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
   onNavigateToNewEntry,
 }) => {
   const { showSuccess, showError } = useConfirmationModal();
+  const { user } = useAuth();
+  const perms = getRolePermissions(user?.role);
   const [records, setRecords] = useState<LaboratoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -309,24 +313,28 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
             <History className="w-3.5 h-3.5 text-indigo-600" />
             Audit Trail
           </button>
-          <button
-            onClick={handleQuickCsv}
-            disabled={filteredRecords.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50"
-            title="Export filtered records to CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            CSV
-          </button>
-          <button
-            onClick={handleQuickExcel}
-            disabled={filteredRecords.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors disabled:opacity-50"
-            title="Export filtered records to Excel (XLSX)"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            Excel
-          </button>
+          {perms.reports && (
+            <>
+              <button
+                onClick={handleQuickCsv}
+                disabled={filteredRecords.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50"
+                title="Export filtered records to CSV"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" />
+                CSV
+              </button>
+              <button
+                onClick={handleQuickExcel}
+                disabled={filteredRecords.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors disabled:opacity-50"
+                title="Export filtered records to Excel (XLSX)"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                Excel
+              </button>
+            </>
+          )}
           <button
             onClick={fetchRecords}
             disabled={loading}
@@ -335,7 +343,7 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
             Refresh
           </button>
-          {onNavigateToNewEntry && (
+          {perms.newEntry && onNavigateToNewEntry && (
             <button
               onClick={onNavigateToNewEntry}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-colors"
@@ -560,30 +568,36 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                           >
                             <History className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleDownloadSinglePdf(r)}
-                            title="Download Single Test PDF Report"
-                            className="p-1.5 text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEdit(r)}
-                            title="Edit Test Record (Requires Reason)"
-                            className="p-1.5 text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDeletingId(r.id);
-                              setDeleteReason('');
-                            }}
-                            title="Archive / Delete Record (Requires Reason)"
-                            className="p-1.5 text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {perms.reports && (
+                            <button
+                              onClick={() => handleDownloadSinglePdf(r)}
+                              title="Download Single Test PDF Report"
+                              className="p-1.5 text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {perms.newEntry && (
+                            <>
+                              <button
+                                onClick={() => handleOpenEdit(r)}
+                                title="Edit Test Record (Requires Reason)"
+                                className="p-1.5 text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setDeletingId(r.id);
+                                  setDeleteReason('');
+                                }}
+                                title="Archive / Delete Record (Requires Reason)"
+                                className="p-1.5 text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

@@ -3,8 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 import {
   attachSessionCookie,
   createSignedSessionToken,
+  registerUserSession,
   SESSION_DURATION_MS,
 } from '@/lib/auth/session';
+import {
+  DEFAULT_COMPANY_NAME,
+  DEFAULT_PLANT_NAME,
+  resolveUserRoleAndStatus,
+} from '@/lib/auth/roleStore';
 import {
   attachLoginGuardCookie,
   checkAccountLockout,
@@ -44,11 +50,12 @@ function buildProfileFromSupabaseUser(u: {
   return {
     id: u.id,
     email: u.email || '',
-    fullName: u.user_metadata?.full_name || u.email?.split('@')[0] || 'QA Engineer',
-    role: u.user_metadata?.role || 'qa_engineer',
-    companyName: u.user_metadata?.company_name || 'Industrial Facility',
-    plantName: u.user_metadata?.plant_name || 'Main QA Lab',
-    designation: u.user_metadata?.designation || 'Quality Engineer',
+    fullName: u.user_metadata?.full_name || u.email?.split('@')[0] || 'QA Personnel',
+    role: 'tester',
+    mustChangePassword: Boolean(u.user_metadata?.must_change_password),
+    companyName: u.user_metadata?.company_name || DEFAULT_COMPANY_NAME,
+    plantName: u.user_metadata?.plant_name || DEFAULT_PLANT_NAME,
+    designation: u.user_metadata?.designation || 'Quality Assurance Personnel',
     createdAt: u.created_at,
   };
 }
@@ -187,44 +194,51 @@ export async function POST(request: Request) {
           return res;
         }
 
-        // Valid credentials -> reset failed attempts atomically and issue strict 24h session cookie
+        // Valid credentials -> verify authoritative DB role & active status
+        const roleInfo = await resolveUserRoleAndStatus({
+          userId: data.user.id,
+          email: data.user.email || normalizedEmail,
+          fullName: data.user.user_metadata?.full_name,
+        });
+
+        if (!roleInfo.isActive) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'ACCOUNT_DEACTIVATED',
+              error: 'Your account has been deactivated by the QA Manager.',
+            },
+            { status: 403 }
+          );
+        }
+
         await resetAccountLoginFailures(normalizedEmail);
 
-        const profile = buildProfileFromSupabaseUser(data.user);
+        const profile: UserProfile = {
+          ...buildProfileFromSupabaseUser(data.user),
+          role: roleInfo.role,
+          isActive: true,
+        };
         const loginNowMs = Date.now();
-        const lastSignInMs = data.user.last_sign_in_at
-          ? new Date(data.user.last_sign_in_at).getTime()
-          : NaN;
-
-        let anchorLoginAt = loginNowMs;
-        if (
-          Number.isFinite(lastSignInMs) &&
-          loginNowMs - lastSignInMs <= 5 * 60 * 1000 &&
-          lastSignInMs <= loginNowMs + 60_000
-        ) {
-          anchorLoginAt = Math.min(lastSignInMs, loginNowMs);
-        } else if (
-          Number.isFinite(lastSignInMs) &&
-          loginNowMs - lastSignInMs >= SESSION_DURATION_MS
-        ) {
-          anchorLoginAt = loginNowMs;
-        }
 
         const { token, payload } = createSignedSessionToken(
           {
             sub: profile.id,
             email: profile.email,
             fullName: profile.fullName,
-            role: profile.role || 'qa_engineer',
+            role: roleInfo.role,
+            mustChangePassword: Boolean(profile.mustChangePassword),
             companyName: profile.companyName,
             plantName: profile.plantName,
             designation: profile.designation,
             createdAt: profile.createdAt,
             authMode: 'supabase',
-            loginAt: anchorLoginAt,
+            loginAt: loginNowMs,
           },
           loginNowMs
         );
+
+        await registerUserSession(payload.sid, profile.id, payload.expiresAt);
 
         const response = NextResponse.json({
           success: true,
@@ -244,9 +258,19 @@ export async function POST(request: Request) {
         return response;
       }
 
-      // Non-Supabase local fallback (only when Supabase env vars are unconfigured)
-      const localExpectedPassword = process.env.LOCAL_DEV_PASSWORD || '';
-      if (localExpectedPassword && password !== localExpectedPassword) {
+      // Non-Supabase local fallback (disabled in production or if LOCAL_DEV_PASSWORD is unset)
+      const localExpectedPassword = process.env.LOCAL_DEV_PASSWORD?.trim() || '';
+      if (process.env.NODE_ENV === 'production' || !localExpectedPassword) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'AUTH_UNCONFIGURED',
+            error: 'Authentication service is not configured on server.',
+          },
+          { status: 503 }
+        );
+      }
+      if (password !== localExpectedPassword) {
         const failure = await recordAccountLoginFailure(normalizedEmail, Date.now(), request);
         if (failure.locked) {
           const res = NextResponse.json(
@@ -288,10 +312,10 @@ export async function POST(request: Request) {
         id: `usr_${hashGuardKey(normalizedEmail).slice(0, 12)}`,
         email: normalizedEmail,
         fullName: normalizedEmail.split('@')[0].replace('.', ' ').toUpperCase(),
-        role: 'qa_engineer',
-        companyName: 'ChittorTech Cement Works',
-        plantName: 'Chittorgarh Unit 1',
-        designation: 'Senior QA / QC Chemist',
+        role: 'tester',
+        companyName: DEFAULT_COMPANY_NAME,
+        plantName: DEFAULT_PLANT_NAME,
+        designation: 'Quality Assurance Personnel',
         createdAt: new Date(loginNowMs).toISOString(),
       };
 
@@ -300,7 +324,7 @@ export async function POST(request: Request) {
           sub: localProfile.id,
           email: localProfile.email,
           fullName: localProfile.fullName,
-          role: localProfile.role || 'qa_engineer',
+          role: localProfile.role || 'tester',
           companyName: localProfile.companyName,
           plantName: localProfile.plantName,
           designation: localProfile.designation,

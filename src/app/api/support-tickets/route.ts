@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sendSupportTicketEmails, isSmtpConfigured } from '@/lib/mail/mailer';
 import { SupportIssueCategory, SupportPriority, SupportTicketStatus } from '@/types';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -52,7 +52,7 @@ function generateTicketId(): string {
 // GET /api/support-tickets?userId=...&role=...
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
@@ -69,8 +69,8 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
       .limit(100);
 
-    // Protect private support records: non-admins can ONLY read their own tickets
-    if (auth.session.role !== 'admin') {
+    // Protect private support records: non-QA-Managers can ONLY read their own tickets
+    if (auth.role !== 'qa_manager') {
       query = query.eq('user_id', auth.session.sub);
     }
 
@@ -97,12 +97,12 @@ export async function GET(request: Request) {
 // POST /api/support-tickets
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
 
-    const userId = sanitizeText(body.user_id, 120);
+    const userId = auth.session.sub;
     const fullName = sanitizeText(body.full_name, 120);
     const email = sanitizeText(body.email, 160).toLowerCase();
     const issueCategory = sanitizeText(body.issue_category, 80) as SupportIssueCategory;
@@ -192,10 +192,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    // Dispatch acknowledgement & internal notification emails in the background so UI responds immediately
-    const emailQueued = isSmtpConfigured();
-    if (emailQueued) {
-      void sendSupportTicketEmails({
+    // Await SMTP dispatch so Vercel serverless functions do not terminate before email delivery completes
+    let emailSent = false;
+    if (isSmtpConfigured()) {
+      const mailRes = await sendSupportTicketEmails({
         ticketId: data.ticket_id,
         fullName: data.full_name,
         email: data.email,
@@ -206,14 +206,16 @@ export async function POST(request: Request) {
         priority: data.priority,
         createdAt: data.created_at,
       }).catch((mailErr) => {
-        console.error('Background support email error:', mailErr);
+        console.error('Support email error:', mailErr);
+        return { success: false };
       });
+      emailSent = Boolean(mailRes?.success);
     }
 
     return NextResponse.json({
       success: true,
       ticket: data,
-      emailSent: emailQueued,
+      emailSent,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message || 'Internal server error' }, { status: 500 });
@@ -223,7 +225,7 @@ export async function POST(request: Request) {
 // PATCH /api/support-tickets (Restricted to authorized administrators)
 export async function PATCH(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
@@ -231,9 +233,9 @@ export async function PATCH(request: Request) {
     const status = sanitizeText(body.status, 40) as SupportTicketStatus;
     const adminNotes = body.admin_notes !== undefined ? sanitizeText(body.admin_notes, 2000) : undefined;
 
-    if (auth.session.role !== 'admin') {
+    if (auth.role !== 'qa_manager') {
       return NextResponse.json(
-        { success: false, error: 'Unauthorized: Only administrators can update support ticket statuses.' },
+        { success: false, error: 'Unauthorized: Only the QA Manager (Admin) can update support ticket statuses.' },
         { status: 403 }
       );
     }

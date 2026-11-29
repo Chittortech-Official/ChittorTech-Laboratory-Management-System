@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 import {
   DEFAULT_GROQ_FAST_MODEL,
   DEFAULT_OPENROUTER_BACKUP_FREE_MODEL,
@@ -214,7 +214,7 @@ async function callProviderForExcelMapping(params: {
 
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json().catch(() => null);

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 import { ALLOWED_COLUMNS } from '@/lib/laboratory/excelResourceImport';
 
 type ResourceType = 'equipment' | 'documents' | 'staff';
@@ -33,22 +33,15 @@ function getSupabase() {
 
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
-
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-
-    if (!userId) {
-      return NextResponse.json({ success: false, error: 'userId is required' }, { status: 400 });
-    }
 
     const supabase = getSupabase();
 
     const [eqRes, docRes, staffRes] = await Promise.all([
-      supabase.from('lab_equipment').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-      supabase.from('lab_documents').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-      supabase.from('lab_staff_competency').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+      supabase.from('lab_equipment').select('*').order('created_at', { ascending: false }),
+      supabase.from('lab_documents').select('*').order('created_at', { ascending: false }),
+      supabase.from('lab_staff_competency').select('*').order('created_at', { ascending: false }),
     ]);
 
     const migrationRequired =
@@ -73,21 +66,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
-    const { resource, userId, record, records } = body as {
+    const { resource, record, records } = body as {
       resource?: ResourceType;
-      userId?: string;
       record?: Record<string, any>;
       records?: Record<string, any>[];
     };
+    const userId = auth.session.sub;
 
     const isBatch = Array.isArray(records);
-    if (!resource || !TABLE_MAP[resource] || !userId || (!record && (!isBatch || records.length === 0))) {
+    if (!resource || !TABLE_MAP[resource] || (!record && (!isBatch || records.length === 0))) {
       return NextResponse.json(
-        { success: false, error: 'resource, userId, and record or records[] are required' },
+        { success: false, error: 'resource and record or records[] are required' },
         { status: 400 }
       );
     }
@@ -119,9 +112,10 @@ export async function POST(request: Request) {
       });
     }
 
+    const cleanRecord = sanitizeRecord(resource, record || {}, userId);
     const { data, error } = await supabase
       .from(TABLE_MAP[resource])
-      .insert([{ ...record, user_id: userId }])
+      .insert([cleanRecord])
       .select('*')
       .single();
 
@@ -140,30 +134,29 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
-    const { resource, userId, id, updates } = body as {
+    const { resource, id, updates } = body as {
       resource?: ResourceType;
-      userId?: string;
       id?: string;
       updates?: Record<string, any>;
     };
 
-    if (!resource || !TABLE_MAP[resource] || !userId || !id || !updates) {
+    if (!resource || !TABLE_MAP[resource] || !id || !updates) {
       return NextResponse.json(
-        { success: false, error: 'resource, userId, id, and updates are required' },
+        { success: false, error: 'resource, id, and updates are required' },
         { status: 400 }
       );
     }
 
+    const { user_id: _ignoredUid, ...cleanUpdates } = sanitizeRecord(resource, updates, auth.session.sub);
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from(TABLE_MAP[resource])
-      .update({ ...updates, updated_at: new Date().toISOString() })
+      .update({ ...cleanUpdates, updated_at: new Date().toISOString() })
       .eq('id', id)
-      .eq('user_id', userId)
       .select('*')
       .single();
 
@@ -182,17 +175,16 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const resource = searchParams.get('resource') as ResourceType | null;
-    const userId = searchParams.get('userId');
     const id = searchParams.get('id');
 
-    if (!resource || !TABLE_MAP[resource] || !userId || !id) {
+    if (!resource || !TABLE_MAP[resource] || !id) {
       return NextResponse.json(
-        { success: false, error: 'resource, userId, and id are required' },
+        { success: false, error: 'resource and id are required' },
         { status: 400 }
       );
     }
@@ -201,8 +193,7 @@ export async function DELETE(request: Request) {
     const { error } = await supabase
       .from(TABLE_MAP[resource])
       .delete()
-      .eq('id', id)
-      .eq('user_id', userId);
+      .eq('id', id);
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });

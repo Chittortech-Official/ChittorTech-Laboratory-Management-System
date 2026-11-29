@@ -7,7 +7,6 @@ import gsap from 'gsap';
 import { AuthMode } from '@/types';
 import { LoginForm } from './LoginForm';
 import { RequestAccountForm } from './RequestAccountForm';
-import { ForgotPasswordView } from './ForgotPasswordView';
 import { RequestDemoModal } from './RequestDemoModal';
 import { PortalPolicyModal, type FooterDocSection } from './PortalPolicyModal';
 import { BlossomPetals } from '@/components/common/BlossomPetals';
@@ -47,7 +46,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
   }, []);
 
   const handleSwitchMode = (newMode: AuthMode) => {
-    setMode(newMode);
+    setMode(newMode === 'forgot-password' ? 'login' : newMode);
     if (formBoxRef.current) {
       gsap.fromTo(
         formBoxRef.current,
@@ -192,10 +191,6 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
 
               {mode === 'request-account' && (
                 <RequestAccountForm onSwitchMode={handleSwitchMode} />
-              )}
-
-              {mode === 'forgot-password' && (
-                <ForgotPasswordView onSwitchMode={handleSwitchMode} />
               )}
             </div>
           </div>

@@ -76,7 +76,23 @@ export interface LogAuditParams {
   supabase: SupabaseClient;
   recordId: string;
   sampleId?: string | null;
-  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'RESTORE';
+  action:
+    | 'CREATE'
+    | 'UPDATE'
+    | 'DELETE'
+    | 'RESTORE'
+    | 'ACCOUNT_APPROVED'
+    | 'ACCOUNT_REJECTED'
+    | 'ACCOUNT_INVITE_RETRIED'
+    | 'ROLE_ASSIGNED'
+    | 'USER_ACTIVATED'
+    | 'USER_DEACTIVATED'
+    | 'ROLE_UPGRADE_REQUESTED'
+    | 'ROLE_UPGRADE_APPROVED'
+    | 'ROLE_UPGRADE_REJECTED'
+    | 'PASSWORD_RESET_INITIATED'
+    | 'PASSWORD_UPDATED';
+  actorRole?: string | null;
   changedById: string;
   changedByName: string;
   changedByEmail?: string | null;
@@ -92,20 +108,41 @@ export interface LogAuditParams {
  */
 export async function insertAuditLog(params: LogAuditParams): Promise<{ logged: boolean; tableMissing?: boolean }> {
   try {
-    const { error } = await params.supabase.from('laboratory_audit_logs').insert([
-      {
-        record_id: params.recordId,
-        sample_id: params.sampleId || null,
-        action: params.action,
-        changed_by_id: params.changedById,
-        changed_by_name: params.changedByName || 'QA Chemist',
-        changed_by_email: params.changedByEmail || null,
-        old_values: params.oldValues || null,
-        new_values: params.newValues || null,
-        changed_fields: params.changedFields || null,
-        reason: params.reason.trim(),
-      },
-    ]);
+    const richPayload = {
+      record_id: params.recordId,
+      sample_id: params.sampleId || null,
+      action: params.action,
+      actor_role: params.actorRole || null,
+      changed_by_id: params.changedById,
+      changed_by_name: params.changedByName || 'QA Chemist',
+      changed_by_email: params.changedByEmail || null,
+      old_values: params.oldValues || null,
+      new_values: params.newValues || null,
+      changed_fields: params.changedFields || null,
+      reason: params.reason.trim(),
+    };
+
+    let { error } = await params.supabase.from('laboratory_audit_logs').insert([richPayload]);
+
+    // Graceful fallback if step2_admin_management_migration.sql hasn't run yet
+    if (error && (error.code === '42703' || error.code === '23514')) {
+      const legacyAction = params.action === 'ACCOUNT_APPROVED' ? 'CREATE' : 'UPDATE';
+      const retry = await params.supabase.from('laboratory_audit_logs').insert([
+        {
+          record_id: params.recordId,
+          sample_id: params.sampleId || null,
+          action: legacyAction,
+          changed_by_id: params.changedById,
+          changed_by_name: params.changedByName || 'QA Chemist',
+          changed_by_email: params.changedByEmail || null,
+          old_values: params.oldValues || null,
+          new_values: params.newValues || null,
+          changed_fields: params.changedFields || null,
+          reason: `[${params.action}] ${params.reason.trim()}`,
+        },
+      ]);
+      error = retry.error;
+    }
 
     if (error) {
       if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {

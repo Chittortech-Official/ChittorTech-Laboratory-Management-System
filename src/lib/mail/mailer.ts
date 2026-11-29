@@ -13,6 +13,27 @@ export const isSmtpConfigured = (): boolean => {
   return typeof smtpUser === 'string' && smtpUser.trim().length > 0 && typeof smtpPass === 'string' && smtpPass.trim().length > 0;
 };
 
+/**
+ * Resolves the authoritative application base URL from NEXT_PUBLIC_APP_URL.
+ * Falls back to the incoming request origin or local dev URL only when unset.
+ */
+export function getAppBaseUrl(request?: Request): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+
+  if (request) {
+    try {
+      return new URL(request.url).origin;
+    } catch {
+      // Ignore malformed request URL
+    }
+  }
+
+  return process.env.NODE_ENV === 'production'
+    ? 'https://lims.chittortech.in'
+    : 'http://localhost:3000';
+}
+
 const createTransporter = () => {
   return nodemailer.createTransport({
     host: smtpHost,
@@ -287,12 +308,23 @@ QA Laboratory Management System`;
     };
   }
 
+  const appBaseUrl = getAppBaseUrl();
+  const adminPortalUrl = `${appBaseUrl}/?tab=administration`;
+
   const adminMailOptions = {
     from: `"ChittorTech QA LMS" <${senderEmail}>`,
     to: notificationEmail,
-    subject: `[New Account Request] ${payload.companyName} – ${payload.plantName}`,
-    text: plainTextAdmin,
-    html: htmlAdmin,
+    subject: 'New Account Request — QA Manager Approval Required',
+    text: `${plainTextAdmin}${adminPortalUrl ? `\n\nAdministration Portal: ${adminPortalUrl}` : ''}`,
+    html: adminPortalUrl
+      ? htmlAdmin.replace(
+          '<!-- Footer -->',
+          `<div style="padding: 0 28px 24px 28px; text-align: center;">
+             <a href="${escapeHtml(adminPortalUrl)}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px; padding: 11px 22px; border-radius: 6px;">Open Administration Portal</a>
+           </div>
+           <!-- Footer -->`
+        )
+      : htmlAdmin,
   };
 
   // Applicant Acknowledgement Email Options
@@ -301,17 +333,19 @@ ChittorTech QA Laboratory Management System
 
 Dear ${payload.fullName},
 
-Thank you for submitting an Account Request for ChittorTech QA Laboratory Management System. Your request has been received and queued for review by our team.
+Thank you for submitting an Account Request for ChittorTech QA Laboratory Management System. Your request has been received and is queued for QA Manager review.
 
 REQUEST SUMMARY
+Applicant Name: ${payload.fullName}
+Registered Email: ${payload.workEmail}
 Request Reference ID: ${requestId}
-Company / Organization: ${payload.companyName}
-Plant / Facility Name: ${payload.plantName}
-Current Status: Pending
+Organization: ${payload.companyName}
+Facility: ${payload.plantName}
+Current Status: Pending QA Manager Approval
 Submitted At: ${submittedAt}
 
-IMPORTANT NOTICE
-Please note that submitting an account request does not mean your account has already been approved. Our team will review your facility details and notify you via email once a decision is made.
+NEXT STEPS
+Once the QA Manager reviews your request, you will receive an approval or rejection notification at ${payload.workEmail}. Submitting an account request does not grant immediate login access.
 
 Official Support: business@chittortech.in | contact@chittortech.in | +91 75974 51057`;
 
@@ -335,15 +369,17 @@ Official Support: business@chittortech.in | contact@chittortech.in | +91 75974 5
       <p>Your Account Request has been successfully received by the ChittorTech team and is currently under review.</p>
 
       <div style="background-color: #f5f8fc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 18px 0; font-size: 13px;">
+        <div style="margin-bottom: 6px;"><strong>Applicant Name:</strong> ${safe.fullName}</div>
+        <div style="margin-bottom: 6px;"><strong>Registered Email:</strong> ${safe.workEmail}</div>
         <div style="margin-bottom: 6px;"><strong>Request Reference ID:</strong> <span style="font-family: monospace; color: #2563eb; font-weight: 700;">${safe.requestId}</span></div>
-        <div style="margin-bottom: 6px;"><strong>Company Name:</strong> ${safe.companyName}</div>
-        <div style="margin-bottom: 6px;"><strong>Plant Name:</strong> ${safe.plantName}</div>
-        <div style="margin-bottom: 6px;"><strong>Current Status:</strong> <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; background-color: #fef3c7; color: #b45309; font-weight: 700; font-size: 11px; text-transform: uppercase;">Pending</span></div>
+        <div style="margin-bottom: 6px;"><strong>Organization:</strong> ${safe.companyName}</div>
+        <div style="margin-bottom: 6px;"><strong>Facility:</strong> ${safe.plantName}</div>
+        <div style="margin-bottom: 6px;"><strong>Current Status:</strong> <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; background-color: #fef3c7; color: #b45309; font-weight: 700; font-size: 11px; text-transform: uppercase;">Pending QA Manager Approval</span></div>
         <div><strong>Submitted At:</strong> ${safe.submittedAt}</div>
       </div>
 
       <div style="background-color: #fef3c7; border-left: 3px solid #b45309; padding: 12px 14px; border-radius: 4px; font-size: 13px; color: #78350f; margin: 18px 0;">
-        <strong>Important Notice:</strong> Submitting an Account Request does <strong>not</strong> mean that an account has already been approved. Our team will review your request and send you an update once it is processed.
+        <strong>Next Steps:</strong> Submitting an Account Request does <strong>not</strong> grant immediate login access. Once the QA Manager reviews your request, you will receive an approval or rejection notification at <strong>${safe.workEmail}</strong>.
       </div>
 
       <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Official Support: business@chittortech.in | contact@chittortech.in | +91 75974 51057</p>
@@ -355,7 +391,7 @@ Official Support: business@chittortech.in | contact@chittortech.in | +91 75974 5
   const applicantMailOptions = {
     from: `"ChittorTech QA LMS" <${senderEmail}>`,
     to: payload.workEmail,
-    subject: '[ChittorTech] Your Account Request Has Been Received',
+    subject: 'Account Request Received — ChittorTech QA Laboratory Management System',
     text: plainTextApplicant,
     html: htmlApplicant,
   };
@@ -444,14 +480,17 @@ export async function sendAccountRequestStatusEmail(input: AccountRequestStatusE
        </div>`
     : '';
 
+  const appLoginUrl = getAppBaseUrl();
+  const safeAppLoginUrl = escapeHtml(appLoginUrl);
+
   const bodyCopy = isApproved
     ? `<p>Congratulations! Your Account Request for <strong>${safe.companyName} – ${safe.plantName}</strong> has been <strong>approved</strong> by the ChittorTech administration team.</p>
-       <p><strong>Next Steps:</strong> Your account credentials / onboarding instructions will be shared with your registered work email address, after which you can sign in at <a href="https://chittortech-laboratory-management-s.vercel.app" style="color: #2563eb;">ChittorTech QA Laboratory Management System</a>.</p>`
+       <p><strong>Next Steps:</strong> Your account credentials / onboarding instructions will be shared with your registered work email address, after which you can sign in at <a href="${safeAppLoginUrl}" style="color: #2563eb;">ChittorTech QA Laboratory Management System</a>.</p>`
     : `<p>Thank you for your interest in the ChittorTech QA Laboratory Management System for <strong>${safe.companyName} – ${safe.plantName}</strong>.</p>
        <p>After reviewing your submission, we are unable to approve this Account Request at this time. If you believe this was in error or would like to provide additional facility details, please contact our support team.</p>`;
 
   const plainText = isApproved
-    ? `Dear ${input.fullName},\n\nYour Account Request (${input.requestId}) for ${input.companyName} – ${input.plantName} has been APPROVED.\n\nNext Steps: Your account access details will be shared with your registered work email, after which you can sign in at https://chittortech-laboratory-management-s.vercel.app\n${input.adminNotes ? `\nAdministrator Notes:\n${input.adminNotes}\n` : ''}\nOfficial Support: business@chittortech.in | contact@chittortech.in | +91 75974 51057`
+    ? `Dear ${input.fullName},\n\nYour Account Request (${input.requestId}) for ${input.companyName} – ${input.plantName} has been APPROVED.\n\nNext Steps: Your account access details will be shared with your registered work email, after which you can sign in at ${appLoginUrl}\n${input.adminNotes ? `\nAdministrator Notes:\n${input.adminNotes}\n` : ''}\nOfficial Support: business@chittortech.in | contact@chittortech.in | +91 75974 51057`
     : `Dear ${input.fullName},\n\nThank you for your interest in ChittorTech QA Laboratory Management System (${input.companyName} – ${input.plantName}).\n\nAfter review, your Account Request (${input.requestId}) could not be approved at this time.\n${input.adminNotes ? `\nAdministrator Notes:\n${input.adminNotes}\n` : ''}\nOfficial Support: business@chittortech.in | contact@chittortech.in | +91 75974 51057`;
 
   try {
@@ -859,7 +898,7 @@ export async function sendSupportTicketEmails(ticket: SupportTicketEmailPayload)
       }),
       transporter.sendMail({
         from: `"ChittorTech Support System" <${senderEmail}>`,
-        to: 'contact@chittortech.in',
+        to: notificationEmail,
         subject: `[${ticket.priority}] ${ticket.ticketId}: ${ticket.issueTitle}`,
         html: `
           <div style="font-family: sans-serif; padding: 16px; color: #334155;">
@@ -1026,5 +1065,326 @@ export async function sendSupportTicketStatusEmail(ticket: SupportTicketStatusEm
   } catch (error: any) {
     console.error('Support status email delivery error:', error);
     return { success: false, error: error.message };
+  }
+}
+
+
+/**
+ * Sends account approval notification with direct-login onboarding credentials via GoDaddy SMTP.
+ */
+export interface AccountActivationInviteInput {
+  fullName: string;
+  workEmail: string;
+  loginUrl: string;
+  temporaryPassword: string;
+  assignedRoleLabel?: string;
+  plantName?: string;
+  adminNotes?: string | null;
+}
+
+export async function sendAccountActivationInviteEmail(input: AccountActivationInviteInput) {
+  if (!isSmtpConfigured()) {
+    return { success: false, error: 'SMTP credentials not configured on server' };
+  }
+
+  const transporter = createTransporter();
+  const plantLabel = input.plantName || 'ChittorTech Plant';
+  const safe = {
+    fullName: escapeHtml(input.fullName),
+    workEmail: escapeHtml(input.workEmail),
+    roleLabel: escapeHtml(input.assignedRoleLabel || 'Tester'),
+    plantLabel: escapeHtml(plantLabel),
+    loginUrl: escapeHtml(input.loginUrl),
+    temporaryPassword: escapeHtml(input.temporaryPassword),
+    adminNotes: input.adminNotes ? escapeHtml(input.adminNotes) : '',
+  };
+
+  const notesBlock = safe.adminNotes
+    ? `<div style="background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; margin: 16px 0; border-radius: 4px; font-size: 13px; color: #334155;">
+         <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 4px;">QA Manager Note</div>
+         ${safe.adminNotes.replace(/\n/g, '<br/>')}
+       </div>`
+    : '';
+
+  try {
+    await transporter.sendMail({
+      from: `"ChittorTech QA LMS" <${senderEmail}>`,
+      to: input.workEmail,
+      subject: 'Your ChittorTech QA LMS Account Has Been Approved',
+      text: `Dear ${input.fullName},\n\nYour access request for ChittorTech QA Laboratory Management System has been VERIFIED and APPROVED by the QA Manager. Your authentication account is now ready for direct login.\n\nLogin Email: ${input.workEmail}\nAssigned Role: ${input.assignedRoleLabel || 'Tester'}\nPlant: ${plantLabel}\nTemporary Password: ${input.temporaryPassword}\n\nLogin URL: ${input.loginUrl}\n\nSecurity Notice: This temporary password is for first-time onboarding only. You will be required to set a new permanent password upon your first login.\n\n${input.adminNotes ? `QA Manager Note: ${input.adminNotes}\n\n` : ''}Official Support: contact@chittortech.in`,
+      html: `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 24px 12px; background-color: #f5f8fc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+    <div style="background: #0f172a; padding: 22px 26px;">
+      <div style="font-size: 11px; font-weight: 700; color: #38bdf8; text-transform: uppercase; letter-spacing: 1.4px;">ACCOUNT APPROVED</div>
+      <h2 style="margin: 6px 0 0; color: #ffffff; font-size: 19px;">ChittorTech QA Laboratory Management System</h2>
+    </div>
+    <div style="padding: 24px 26px; font-size: 14px; line-height: 1.6; color: #334155;">
+      <p style="margin-top: 0;">Dear <strong>${safe.fullName}</strong>,</p>
+      <p>Your account request has been verified and approved by the QA Manager, and your authentication account has been created.</p>
+      <div style="background: #f5f8fc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px;">
+        <div style="margin-bottom: 4px;"><strong>Login Email:</strong> <span style="font-family: monospace;">${safe.workEmail}</span></div>
+        <div style="margin-bottom: 4px;"><strong>Assigned Role:</strong> ${safe.roleLabel}</div>
+        <div style="margin-bottom: 4px;"><strong>Plant:</strong> ${safe.plantLabel}</div>
+        <div><strong>Temporary Password:</strong> <span style="font-family: monospace; font-weight: 700; color: #0f172a; background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">${safe.temporaryPassword}</span></div>
+      </div>
+      ${notesBlock}
+      <div style="background: #fef3c7; border-left: 3px solid #b45309; padding: 12px 14px; border-radius: 4px; font-size: 13px; color: #78350f; margin: 16px 0;">
+        <strong>First-Login Security Instruction:</strong> Sign in directly on the login page using the temporary password above. You will be required to replace it with your own permanent password immediately on first login.
+      </div>
+      <div style="margin: 22px 0; text-align: center;">
+        <a href="${safe.loginUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 8px;">Login to ChittorTech QA LMS</a>
+      </div>
+      <p style="font-size: 12px; color: #64748b;">Login URL: <span style="word-break: break-all; color: #2563eb;">${safe.loginUrl}</span></p>
+      <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Official Support: contact@chittortech.in | business@chittortech.in</p>
+    </div>
+  </div>
+</body>
+</html>`,
+    });
+
+    return { success: true };
+  } catch (error: any) {
+    console.error('Account approval email error:', error?.message || error);
+    return { success: false, error: error?.message || 'SMTP delivery failed' };
+  }
+}
+
+export interface RoleUpgradeSubmittedAdminEmailInput {
+  requestId: string;
+  fullName: string;
+  email: string;
+  existingRoleLabel: string;
+  requestedRoleLabel: string;
+  reason: string;
+}
+
+export async function sendRoleUpgradeSubmittedAdminEmail(input: RoleUpgradeSubmittedAdminEmailInput) {
+  if (!isSmtpConfigured()) {
+    return { success: false, error: 'SMTP credentials not configured on server' };
+  }
+  if (!notificationEmail) {
+    return { success: false, error: 'NOTIFICATION_EMAIL is not configured on server.' };
+  }
+
+  const transporter = createTransporter();
+  const adminPortalUrl = `${getAppBaseUrl()}/?tab=administration`;
+  const safe = {
+    requestId: escapeHtml(input.requestId),
+    fullName: escapeHtml(input.fullName),
+    email: escapeHtml(input.email),
+    existingRole: escapeHtml(input.existingRoleLabel),
+    requestedRole: escapeHtml(input.requestedRoleLabel),
+    reason: escapeHtml(input.reason),
+    adminPortalUrl: escapeHtml(adminPortalUrl),
+  };
+
+  try {
+    await transporter.sendMail({
+      from: `"ChittorTech QA LMS" <${senderEmail}>`,
+      to: notificationEmail,
+      subject: `New Role Upgrade Request — QA Manager Review Required (${input.requestedRoleLabel})`,
+      text: `NEW ROLE UPGRADE REQUEST\nChittorTech QA Laboratory Management System\n\nApplicant: ${input.fullName}\nEmail: ${input.email}\nCurrent Role: ${input.existingRoleLabel}\nRequested Role: ${input.requestedRoleLabel}\nReason: ${input.reason}\nRequest ID: ${input.requestId}\n\nReview in Administration Portal: ${adminPortalUrl}`,
+      html: `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 24px 12px; background-color: #f5f8fc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+    <div style="background: #0f172a; padding: 20px 24px;">
+      <div style="font-size: 11px; font-weight: 700; color: #38bdf8; text-transform: uppercase; letter-spacing: 1.4px;">ROLE UPGRADE REQUEST</div>
+      <h2 style="margin: 6px 0 0; color: #ffffff; font-size: 18px;">ChittorTech QA Laboratory Management System</h2>
+    </div>
+    <div style="padding: 24px; font-size: 14px; line-height: 1.6;">
+      <p style="margin-top: 0;">A laboratory user has submitted a role upgrade request requiring QA Manager review.</p>
+      <div style="background: #f5f8fc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px;">
+        <div style="margin-bottom: 4px;"><strong>Applicant:</strong> ${safe.fullName}</div>
+        <div style="margin-bottom: 4px;"><strong>Email:</strong> <span style="font-family: monospace;">${safe.email}</span></div>
+        <div style="margin-bottom: 4px;"><strong>Current Role:</strong> ${safe.existingRole}</div>
+        <div style="margin-bottom: 4px;"><strong>Requested Role:</strong> ${safe.requestedRole}</div>
+        <div><strong>Request ID:</strong> <span style="font-family: monospace;">${safe.requestId}</span></div>
+      </div>
+      <div style="background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; margin: 16px 0; font-size: 13px;">
+        <strong>Reason:</strong><br/>${safe.reason.replace(/\n/g, '<br/>')}
+      </div>
+      <div style="margin: 22px 0; text-align: center;">
+        <a href="${safe.adminPortalUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 8px;">Open Administration Portal</a>
+      </div>
+      <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Official Support: contact@chittortech.in</p>
+    </div>
+  </div>
+</body>
+</html>`,
+    });
+    return { success: true };
+  } catch (error: any) {
+    console.error('Role upgrade admin notification error:', error?.message || error);
+    return { success: false, error: error?.message || 'SMTP delivery failed' };
+  }
+}
+
+export interface RoleUpgradeStatusEmailInput {
+  fullName: string;
+  email: string;
+  previousRoleLabel: string;
+  requestedRoleLabel: string;
+  status: 'approved' | 'rejected';
+  reviewNote?: string | null;
+}
+
+export async function sendRoleUpgradeStatusEmail(input: RoleUpgradeStatusEmailInput) {
+  if (!isSmtpConfigured()) {
+    return { success: false, error: 'SMTP credentials not configured on server' };
+  }
+
+  const transporter = createTransporter();
+  const isApproved = input.status === 'approved';
+  const appLoginUrl = getAppBaseUrl();
+  const safe = {
+    fullName: escapeHtml(input.fullName),
+    prevRole: escapeHtml(input.previousRoleLabel),
+    reqRole: escapeHtml(input.requestedRoleLabel),
+    note: input.reviewNote ? escapeHtml(input.reviewNote) : '',
+    loginUrl: escapeHtml(appLoginUrl),
+  };
+
+  try {
+    await transporter.sendMail({
+      from: `"ChittorTech QA LMS" <${senderEmail}>`,
+      to: input.email,
+      subject: isApproved
+        ? `[ChittorTech] Role Upgrade Approved (${input.requestedRoleLabel})`
+        : `[ChittorTech] Role Upgrade Request Update`,
+      text: `Dear ${input.fullName},\n\nYour role upgrade request (${input.previousRoleLabel} -> ${input.requestedRoleLabel}) has been ${input.status.toUpperCase()}.\n${isApproved ? `\nLogin URL: ${appLoginUrl}\n` : ''}${input.reviewNote ? `\nQA Manager Note: ${input.reviewNote}\n` : ''}\nChittorTech QA Laboratory Management System`,
+      html: `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 24px 12px; background-color: #f5f8fc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+    <div style="background: ${isApproved ? '#dcfce7' : '#fee2e2'}; padding: 20px 24px; border-bottom: 1px solid ${isApproved ? '#bbf7d0' : '#fecaca'};">
+      <h2 style="margin: 0; color: ${isApproved ? '#15803d' : '#b91c1c'}; font-size: 18px;">Role Upgrade ${isApproved ? 'Approved' : 'Rejected'}</h2>
+      <p style="margin: 4px 0 0; color: #64748b; font-size: 12px;">ChittorTech QA Laboratory Management System</p>
+    </div>
+    <div style="padding: 24px; font-size: 14px; line-height: 1.6;">
+      <p style="margin-top: 0;">Dear <strong>${safe.fullName}</strong>,</p>
+      <p>Your request to upgrade your laboratory role from <strong>${safe.prevRole}</strong> to <strong>${safe.reqRole}</strong> has been <strong>${isApproved ? 'approved' : 'rejected'}</strong> by the QA Manager.</p>
+      ${safe.note ? `<div style="background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; margin: 16px 0; font-size: 13px;"><strong>Review Note:</strong> ${safe.note}</div>` : ''}
+      ${isApproved ? `<p style="font-size: 13px;">Access your updated dashboard at <a href="${safe.loginUrl}" style="color: #2563eb;">${safe.loginUrl}</a>.</p>` : ''}
+      <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Official Support: contact@chittortech.in</p>
+    </div>
+  </div>
+</body>
+</html>`,
+    });
+
+    return { success: true };
+  } catch (error: any) {
+    console.error('Role upgrade email error:', error?.message || error);
+    return { success: false, error: error?.message || 'SMTP delivery failed' };
+  }
+}
+
+export async function sendAccountStatusChangedEmail(input: {
+  fullName: string;
+  email: string;
+  isActive: boolean;
+  reason?: string | null;
+}) {
+  if (!isSmtpConfigured()) {
+    return { success: false, error: 'SMTP credentials not configured on server' };
+  }
+
+  const transporter = createTransporter();
+  const appLoginUrl = getAppBaseUrl();
+  const safe = {
+    fullName: escapeHtml(input.fullName),
+    reason: input.reason ? escapeHtml(input.reason) : '',
+    loginUrl: escapeHtml(appLoginUrl),
+  };
+
+  try {
+    await transporter.sendMail({
+      from: `"ChittorTech QA LMS" <${senderEmail}>`,
+      to: input.email,
+      subject: input.isActive
+        ? '[ChittorTech] Your QA Laboratory Account Has Been Activated'
+        : '[ChittorTech] Your QA Laboratory Account Has Been Deactivated',
+      text: `Dear ${input.fullName},\n\nYour ChittorTech QA Laboratory account has been ${input.isActive ? 'ACTIVATED' : 'DEACTIVATED'} by the QA Manager.\n${input.isActive ? `\nLogin URL: ${appLoginUrl}\n` : ''}${input.reason ? `Reason: ${input.reason}\n` : ''}\nOfficial Support: contact@chittortech.in`,
+      html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 24px; color: #334155;">
+        <h2 style="margin-top: 0; color: ${input.isActive ? '#15803d' : '#b91c1c'};">Account ${input.isActive ? 'Activated' : 'Deactivated'}</h2>
+        <p>Dear <strong>${safe.fullName}</strong>,</p>
+        <p>Your ChittorTech QA Laboratory Management System account has been <strong>${input.isActive ? 'activated' : 'deactivated'}</strong> by the QA Manager.</p>
+        ${safe.reason ? `<p><strong>Note:</strong> ${safe.reason}</p>` : ''}
+        ${input.isActive ? `<p style="font-size: 13px;">Sign in at <a href="${safe.loginUrl}" style="color: #2563eb;">${safe.loginUrl}</a>.</p>` : ''}
+        <p style="font-size: 12px; color: #64748b;">Official Support: contact@chittortech.in</p>
+      </div>`,
+    });
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'SMTP delivery failed' };
+  }
+}
+
+export async function sendPasswordResetLinkEmail(input: {
+  fullName: string;
+  email: string;
+  loginUrl: string;
+  temporaryPassword: string;
+  initiatedByName?: string;
+}) {
+  if (!isSmtpConfigured()) {
+    return { success: false, error: 'SMTP credentials not configured on server' };
+  }
+
+  const transporter = createTransporter();
+  const safe = {
+    fullName: escapeHtml(input.fullName || input.email),
+    email: escapeHtml(input.email),
+    loginUrl: escapeHtml(input.loginUrl),
+    temporaryPassword: escapeHtml(input.temporaryPassword),
+    initiatedBy: escapeHtml(input.initiatedByName || 'QA Manager'),
+  };
+
+  try {
+    await transporter.sendMail({
+      from: `"ChittorTech QA LMS" <${senderEmail}>`,
+      to: input.email,
+      subject: 'Your ChittorTech QA LMS Password Has Been Reset',
+      text: `Dear ${input.fullName || input.email},\n\nYour QA Manager (${input.initiatedByName || 'QA Manager'}) has reset the password for your ChittorTech QA Laboratory Management System account (${input.email}).\n\nLogin Email: ${input.email}\nReplacement Temporary Password: ${input.temporaryPassword}\nLogin URL: ${input.loginUrl}\n\nSecurity Notice: All previous active sessions have been revoked. You will be required to replace this temporary password upon your next sign-in.\n\nOfficial Support: contact@chittortech.in`,
+      html: `<!DOCTYPE html>
+<html>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; color: #334155;">
+  <div style="max-width: 600px; margin: 24px auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+    <div style="background: #1e293b; padding: 20px 28px;">
+      <h1 style="margin: 0; color: #ffffff; font-size: 18px;">ChittorTech QA Laboratory Management System</h1>
+      <p style="margin: 4px 0 0; color: #93c5fd; font-size: 12px;">Administrative Password Reset</p>
+    </div>
+    <div style="padding: 26px 28px; font-size: 14px; line-height: 1.6;">
+      <p style="margin-top: 0;">Dear <strong>${safe.fullName}</strong>,</p>
+      <p>Your QA Manager (<strong>${safe.initiatedBy}</strong>) has reset the password for your account (<strong>${safe.email}</strong>).</p>
+      <div style="background: #f5f8fc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px;">
+        <div style="margin-bottom: 4px;"><strong>Login Email:</strong> <span style="font-family: monospace;">${safe.email}</span></div>
+        <div><strong>Temporary Password:</strong> <span style="font-family: monospace; font-weight: 700; color: #0f172a; background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">${safe.temporaryPassword}</span></div>
+      </div>
+      <div style="background: #fef3c7; border-left: 3px solid #b45309; padding: 12px 14px; border-radius: 4px; font-size: 13px; color: #78350f; margin: 16px 0;">
+        <strong>Security Instruction:</strong> All previous active sessions have been revoked. Sign in using the temporary password above; you will be required to set a new permanent password immediately upon sign-in.
+      </div>
+      <div style="margin: 22px 0; text-align: center;">
+        <a href="${safe.loginUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
+          Login to ChittorTech QA LMS
+        </a>
+      </div>
+      <p style="font-size: 12px; color: #64748b;">Login URL: <span style="word-break: break-all; color: #2563eb;">${safe.loginUrl}</span></p>
+      <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Official Support: contact@chittortech.in</p>
+    </div>
+  </div>
+</body>
+</html>`,
+    });
+    return { success: true };
+  } catch (error: any) {
+    console.error('Password reset email error:', error?.message || error);
+    return { success: false, error: error?.message || 'SMTP delivery failed' };
   }
 }

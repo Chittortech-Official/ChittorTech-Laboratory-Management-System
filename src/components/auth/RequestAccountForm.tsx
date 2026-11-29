@@ -55,6 +55,7 @@ export const RequestAccountForm: React.FC<RequestAccountFormProps> = ({ onSwitch
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [submittedRequestId, setSubmittedRequestId] = useState<string | null>(null);
+  const [submittedEmailSent, setSubmittedEmailSent] = useState<boolean>(true);
 
   const stepContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
@@ -211,6 +212,7 @@ export const RequestAccountForm: React.FC<RequestAccountFormProps> = ({ onSwitch
       const result = await submitAccountRequest(formData);
       if (result.success) {
         setSubmittedRequestId(result.requestId || null);
+        setSubmittedEmailSent(result.emailSent !== false);
         setIsSuccess(true);
       } else {
         setStepError(result.error || 'Failed to submit account request. Please verify connection.');
@@ -238,7 +240,9 @@ export const RequestAccountForm: React.FC<RequestAccountFormProps> = ({ onSwitch
             Request Submitted Successfully
           </h2>
           <p className="mt-2 text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-            Your Account Request has been submitted successfully. A confirmation email will be sent to your registered work email address.
+            {submittedEmailSent
+              ? 'Your Account Request has been submitted successfully. A confirmation email has been sent to your registered work email address.'
+              : 'Your Account Request has been saved for QA Manager review, but confirmation email delivery encountered an issue. Please keep your Request Reference ID below.'}
           </p>
         </div>
 

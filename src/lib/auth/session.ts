@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
-import { UserProfile } from '@/types';
+import { LabRole, UserProfile } from '@/types';
+import { getAdminSupabaseClient, normalizeLabRole, resolveUserRoleAndStatus } from '@/lib/auth/roleStore';
 
 export const SESSION_COOKIE_NAME = 'ct_qa_session';
 export const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // Strictly 24 hours (86,400,000 ms)
@@ -11,6 +12,7 @@ export interface ServerSessionPayload {
   email: string;
   fullName: string;
   role: UserProfile['role'] | string;
+  mustChangePassword?: boolean;
   companyName?: string;
   plantName?: string;
   designation?: string;
@@ -37,12 +39,16 @@ export type SessionVerificationResult =
 
 function getSessionSecret(): Buffer {
   const configured = process.env.SESSION_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production' && (!configured || configured.length < 32)) {
+    throw new Error('SESSION_SECRET (>= 32 chars) must be configured in production.');
+  }
   const baseSecret =
     configured ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
-    process.env.SMTP_PASSWORD?.trim() ||
-    'chittortech-qa-lms-dev-fallback-secret';
+    (process.env.NODE_ENV !== 'production' ? 'chittortech-local-dev-only-secret' : '');
+
+  if (!baseSecret) {
+    throw new Error('SESSION_SECRET must be configured.');
+  }
 
   return crypto
     .createHash('sha256')
@@ -69,7 +75,8 @@ export function createSignedSessionToken(
     sub: input.sub,
     email: input.email,
     fullName: input.fullName,
-    role: input.role || 'qa_engineer',
+    role: input.role || 'tester',
+    mustChangePassword: Boolean(input.mustChangePassword),
     companyName: input.companyName,
     plantName: input.plantName,
     designation: input.designation,
@@ -219,7 +226,9 @@ export function sessionToUserProfile(session: ServerSessionPayload): UserProfile
     id: session.sub,
     email: session.email,
     fullName: session.fullName,
-    role: (session.role as UserProfile['role']) || 'qa_engineer',
+    role: normalizeLabRole(session.role),
+    isActive: true,
+    mustChangePassword: Boolean(session.mustChangePassword),
     companyName: session.companyName,
     plantName: session.plantName,
     designation: session.designation,
@@ -230,6 +239,197 @@ export function sessionToUserProfile(session: ServerSessionPayload): UserProfile
 export type AuthCheckResult =
   | { ok: true; session: ServerSessionPayload; remainingMs: number }
   | { ok: false; response: NextResponse };
+
+export type ActiveUserCheckResult =
+  | {
+      ok: true;
+      session: ServerSessionPayload;
+      role: LabRole;
+      isActive: boolean;
+      remainingMs: number;
+    }
+  | { ok: false; response: NextResponse };
+
+function isMissingSessionTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const missing = err.code === '42P01' || err.code === 'PGRST205' || Boolean(err.message?.includes('schema cache'));
+  if (missing && process.env.NODE_ENV === 'production') {
+    throw new Error('Required session revocation tables (ct_user_sessions / ct_user_session_cutoffs) are unavailable in production.');
+  }
+  return missing;
+}
+
+export async function registerUserSession(sid: string, userId: string, expiresAtMs: number): Promise<void> {
+  const admin = getAdminSupabaseClient();
+  if (!admin || !sid || !userId) return;
+  try {
+    await admin.from('ct_user_sessions').upsert(
+      {
+        sid,
+        user_id: userId,
+        expires_at: new Date(expiresAtMs).toISOString(),
+        revoked_at: null,
+        revoked_reason: null,
+      },
+      { onConflict: 'sid' }
+    );
+  } catch {
+    // Non-fatal if migration hasn't been applied yet
+  }
+}
+
+export async function revokeSessionBySid(sid: string, reason: string = 'logout'): Promise<void> {
+  const admin = getAdminSupabaseClient();
+  if (!admin || !sid) return;
+  try {
+    await admin
+      .from('ct_user_sessions')
+      .update({ revoked_at: new Date().toISOString(), revoked_reason: reason })
+      .eq('sid', sid);
+  } catch {
+    // Non-fatal if migration hasn't been applied yet
+  }
+}
+
+export async function revokeAllUserSessions(userId: string, reason: string = 'admin_revocation'): Promise<void> {
+  const admin = getAdminSupabaseClient();
+  if (!admin || !userId) return;
+  const nowIso = new Date().toISOString();
+  try {
+    await admin.from('ct_user_session_cutoffs').upsert(
+      { user_id: userId, revoked_before: nowIso, reason, updated_at: nowIso },
+      { onConflict: 'user_id' }
+    );
+    await admin
+      .from('ct_user_sessions')
+      .update({ revoked_at: nowIso, revoked_reason: reason })
+      .eq('user_id', userId)
+      .is('revoked_at', null);
+  } catch {
+    // Non-fatal if migration hasn't been applied yet
+  }
+}
+
+export async function isSessionRevoked(sid: string, userId: string, loginAtMs: number): Promise<boolean> {
+  const admin = getAdminSupabaseClient();
+  if (!admin || !sid || !userId) return false;
+
+  const [{ data: sessRow, error: sessErr }, { data: cutoffRow, error: cutoffErr }] = await Promise.all([
+    admin.from('ct_user_sessions').select('sid, revoked_at').eq('sid', sid).maybeSingle(),
+    admin.from('ct_user_session_cutoffs').select('revoked_before').eq('user_id', userId).maybeSingle(),
+  ]);
+
+  if (isMissingSessionTableError(sessErr) || isMissingSessionTableError(cutoffErr)) {
+    return false;
+  }
+
+  // Authoritative per-session record: if registered in ct_user_sessions, its revoked_at column is definitive
+  if (sessRow) {
+    return Boolean(sessRow.revoked_at);
+  }
+
+  // Fallback for unregistered/stateless tokens: reject if issued before user-wide revocation cutoff
+  if (cutoffRow?.revoked_before) {
+    const cutoffMs = new Date(cutoffRow.revoked_before).getTime();
+    if (Number.isFinite(cutoffMs) && loginAtMs < cutoffMs) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export async function requireActiveUserSession(
+  request: Request,
+  allowedRoles?: LabRole[],
+  options?: { allowPendingPasswordChange?: boolean }
+): Promise<ActiveUserCheckResult> {
+  const auth = requireAuthenticatedSession(request);
+  if (!auth.ok) return auth;
+
+  const { session, remainingMs } = auth;
+
+  if (await isSessionRevoked(session.sid, session.sub, session.loginAt)) {
+    const response = NextResponse.json(
+      {
+        success: false,
+        code: 'SESSION_REVOKED',
+        error: 'Your session has been revoked. Please sign in again.',
+      },
+      { status: 401 }
+    );
+    clearSessionCookie(response, request);
+    return { ok: false, response };
+  }
+
+  const resolved = await resolveUserRoleAndStatus({
+    userId: session.sub,
+    email: session.email,
+    fullName: session.fullName,
+  });
+
+  if (!resolved.existsInAuth) {
+    const response = NextResponse.json(
+      {
+        success: false,
+        code: 'ACCOUNT_DELETED',
+        error: 'Your authentication account no longer exists. Please contact the QA Manager.',
+      },
+      { status: 401 }
+    );
+    clearSessionCookie(response, request);
+    return { ok: false, response };
+  }
+
+  if (!resolved.isActive) {
+    const response = NextResponse.json(
+      {
+        success: false,
+        code: 'ACCOUNT_DEACTIVATED',
+        error: 'Your account has been deactivated. Contact the QA Manager.',
+      },
+      { status: 403 }
+    );
+    clearSessionCookie(response, request);
+    return { ok: false, response };
+  }
+
+  if (resolved.mustChangePassword && !options?.allowPendingPasswordChange) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          success: false,
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          error: 'You must replace your temporary password before accessing laboratory features.',
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  if (allowedRoles !== undefined && !allowedRoles.includes(resolved.role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          success: false,
+          code: 'FORBIDDEN_ROLE',
+          error: `Access denied for role "${resolved.role}".`,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return {
+    ok: true,
+    session: { ...session, role: resolved.role },
+    role: resolved.role,
+    isActive: true,
+    remainingMs,
+  };
+}
 
 export function requireAuthenticatedSession(
   request: Request,

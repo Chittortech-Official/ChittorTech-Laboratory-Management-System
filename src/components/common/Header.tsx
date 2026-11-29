@@ -5,10 +5,12 @@ import Image from 'next/image';
 import { 
   LogOut, User, ShieldCheck, Building2, ChevronDown, 
   Copy, Check, Settings, Mail, Database, Edit3, 
-  Sparkles, Award, Shield, X, RefreshCw, CheckCircle2, LifeBuoy
+  Sparkles, Award, Shield, X, RefreshCw, CheckCircle2, LifeBuoy, ArrowUpRight, AlertCircle
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { getRolePermissions } from '@/lib/auth/permissions';
+import { LAB_ROLE_LABELS, normalizeLabRole } from '@/lib/auth/roleStore';
 import { LiveIstClockPill } from './LiveIstClockPill';
 
 interface HeaderProps {
@@ -19,6 +21,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpenSupport }) => {
   const { user, logout, isConfigured, updateProfile } = useAuth();
+  const perms = getRolePermissions(user?.role);
   const { showSuccess, showError } = useConfirmationModal();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -33,12 +36,89 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  // Role Upgrade Request Modal State
+  const normalizedRole = normalizeLabRole(user?.role);
+  const canRequestRoleUpgrade = normalizedRole === 'tester' || normalizedRole === 'technical_manager';
+  const nextUpgradeRole = normalizedRole === 'tester' ? 'technical_manager' : normalizedRole === 'technical_manager' ? 'qa_manager' : null;
+  const [isRoleUpgradeOpen, setIsRoleUpgradeOpen] = useState(false);
+  const [upgradeLoading, setUpgradeLoading] = useState(false);
+  const [upgradeSubmitting, setUpgradeSubmitting] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState('');
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const [upgradeSubmitted, setUpgradeSubmitted] = useState(false);
+  const [hasPendingUpgrade, setHasPendingUpgrade] = useState(false);
+  const [latestUpgrade, setLatestUpgrade] = useState<{
+    id: string;
+    existing_role: string;
+    requested_role: string;
+    reason: string;
+    status: 'pending' | 'approved' | 'rejected';
+    review_note?: string | null;
+    created_at: string;
+  } | null>(null);
+
+  const handleOpenRoleUpgrade = async () => {
+    if (!canRequestRoleUpgrade) return;
+    setIsProfileOpen(false);
+    setUpgradeError(null);
+    setUpgradeSubmitted(false);
+    setUpgradeReason('');
+    setIsRoleUpgradeOpen(true);
+    setUpgradeLoading(true);
+    try {
+      const res = await fetch('/api/role-upgrade-requests', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setHasPendingUpgrade(Boolean(data.hasPending));
+        setLatestUpgrade(data.latestRequest || null);
+      }
+    } catch {
+      // Non-fatal; modal still shows form
+    } finally {
+      setUpgradeLoading(false);
+    }
+  };
+
+  const handleSubmitRoleUpgrade = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canRequestRoleUpgrade || !nextUpgradeRole || hasPendingUpgrade) return;
+    setUpgradeError(null);
+
+    const trimmed = upgradeReason.trim();
+    if (trimmed.length < 10) {
+      setUpgradeError('Please enter at least 10 characters explaining your reason for the role upgrade.');
+      return;
+    }
+
+    setUpgradeSubmitting(true);
+    try {
+      const res = await fetch('/api/role-upgrade-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestedRole: nextUpgradeRole, reason: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setUpgradeError(data.error || 'Failed to submit role upgrade request.');
+        return;
+      }
+      setHasPendingUpgrade(true);
+      setLatestUpgrade(data.request || null);
+      setUpgradeSubmitted(true);
+    } catch {
+      setUpgradeError('Network error while submitting your role upgrade request.');
+    } finally {
+      setUpgradeSubmitting(false);
+    }
+  };
+
   // Open Edit Profile Modal with current values
   const handleOpenEdit = () => {
+    if (!perms.editProfile) return;
     setEditFullName(user?.fullName || (user?.email ? user.email.split('@')[0] : 'QA Chemist'));
     setEditDesignation(user?.designation || 'Quality Assurance Specialist');
-    setEditPlantName(user?.plantName || 'Main QA Lab - Chittor Plant');
-    setEditCompanyName(user?.companyName || 'ChittorTech Materials Ltd');
+    setEditPlantName(user?.plantName || 'ChittorTech Plant');
+    setEditCompanyName(user?.companyName || 'ChittorTech');
     setSaveSuccess(false);
     setIsProfileOpen(false);
     setIsEditingProfile(true);
@@ -47,6 +127,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
   // Save Profile Changes
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!perms.editProfile) return;
     setIsSaving(true);
     try {
       await updateProfile({
@@ -133,9 +214,14 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
     .substring(0, 2)
     .toUpperCase() || 'QA';
 
-  const plantName = user?.plantName || 'Main QA Lab • ChittorTech Facility';
-  const roleName = user?.designation || (user?.role ? user.role.toUpperCase().replace('_', ' ') : 'QA ENGINEER');
-  const companyName = user?.companyName || 'ChittorTech Materials Quality Assurance';
+  const plantName = user?.plantName || 'ChittorTech Plant';
+  const roleLabelMap: Record<string, string> = {
+    tester: 'Tester',
+    technical_manager: 'Technical Manager',
+    qa_manager: 'QA Manager (Administrator)',
+  };
+  const roleName = roleLabelMap[String(user?.role || '').toLowerCase()] || 'Tester';
+  const companyName = user?.companyName || 'ChittorTech';
 
   return (
     <>
@@ -170,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
           {/* User Info & Actions */}
           <div className="flex items-center gap-2.5 sm:gap-3">
             {/* Contact Support Button */}
-            {onOpenSupport && (
+            {onOpenSupport && perms.contactSupport && (
               <button
                 type="button"
                 onClick={onOpenSupport}
@@ -250,7 +336,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
                       {/* Email with copy button */}
                       <div className="flex items-center gap-1.5 mt-1">
                         <p className="text-xs text-slate-500 font-mono truncate" title={user?.email}>
-                          {user?.email || 'chemist@plant.chittortech.in'}
+                          {user?.email || '—'}
                         </p>
                         <button
                           onClick={handleCopyEmail}
@@ -317,7 +403,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
 
                   {/* 4. Action Buttons (Edit Profile + Settings + Sign Out) */}
                   <div className="pt-2 space-y-2">
-                    {onOpenSupport && (
+                    {onOpenSupport && perms.contactSupport && (
                       <button
                         type="button"
                         onClick={() => {
@@ -331,26 +417,41 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={handleOpenEdit}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200/80 transition-colors"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Edit Profile & Facility Info
-                    </button>
+                    {perms.editProfile && (
+                      <button
+                        type="button"
+                        onClick={handleOpenEdit}
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200/80 transition-colors"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit Profile & Facility Info
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsProfileOpen(false);
-                        onOpenSettings?.();
-                      }}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors"
-                    >
-                      <Settings className="w-3.5 h-3.5 text-slate-500" />
-                      Account & Laboratory Node Settings
-                    </button>
+                    {onOpenSettings && perms.settings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsProfileOpen(false);
+                          onOpenSettings();
+                        }}
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-slate-500" />
+                        Account & Laboratory Node Settings
+                      </button>
+                    )}
+
+                    {canRequestRoleUpgrade && (
+                      <button
+                        type="button"
+                        onClick={handleOpenRoleUpgrade}
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl border border-indigo-200/80 transition-colors"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        Request Role Upgrade
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -369,7 +470,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
       </header>
 
       {/* EDIT PROFILE MODAL */}
-      {isEditingProfile && (
+      {isEditingProfile && perms.editProfile && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
@@ -485,6 +586,177 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* REQUEST ROLE UPGRADE MODAL */}
+      {isRoleUpgradeOpen && canRequestRoleUpgrade && nextUpgradeRole && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200">
+                  <ArrowUpRight className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Request Role Upgrade</h3>
+                  <p className="text-[11px] text-slate-500">QA Manager authorization required</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRoleUpgradeOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {upgradeSubmitted ? (
+              <div className="p-6 text-center space-y-4">
+                <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 animate-in zoom-in-75 duration-200">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Role Upgrade Request Submitted Successfully
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    Your request has been forwarded to the QA Manager for review.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsRoleUpgradeOpen(false)}
+                  className="w-full px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitRoleUpgrade} className="p-6 space-y-4">
+                {upgradeLoading ? (
+                  <div className="py-3 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                    Checking request status...
+                  </div>
+                ) : latestUpgrade && (
+                  <div className={`p-3 rounded-xl border text-xs space-y-1 ${
+                    latestUpgrade.status === 'pending'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : latestUpgrade.status === 'approved'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}>
+                    <div className="flex items-center justify-between font-bold">
+                      <span>Latest Request Status</span>
+                      <span className="uppercase text-[10px] px-2 py-0.5 rounded-full bg-white/80 border border-current">
+                        {latestUpgrade.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px]">
+                      {LAB_ROLE_LABELS[normalizeLabRole(latestUpgrade.existing_role)]} → {LAB_ROLE_LABELS[normalizeLabRole(latestUpgrade.requested_role)]}
+                    </p>
+                    {latestUpgrade.review_note && (
+                      <p className="text-[11px] italic">QA Manager Note: {latestUpgrade.review_note}</p>
+                    )}
+                  </div>
+                )}
+
+                {upgradeError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{upgradeError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      value={displayName}
+                      readOnly
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Registered Email</label>
+                    <input
+                      type="text"
+                      value={user?.email || ''}
+                      readOnly
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Current Role</label>
+                    <input
+                      type="text"
+                      value={LAB_ROLE_LABELS[normalizedRole]}
+                      readOnly
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Requested Role</label>
+                    <input
+                      type="text"
+                      value={LAB_ROLE_LABELS[nextUpgradeRole]}
+                      readOnly
+                      className="w-full px-3 py-2 text-xs bg-indigo-50/70 border border-indigo-200 rounded-xl text-indigo-800 font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Reason for Role Upgrade <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={upgradeReason}
+                    onChange={(e) => setUpgradeReason(e.target.value)}
+                    disabled={hasPendingUpgrade}
+                    required
+                    placeholder={
+                      hasPendingUpgrade
+                        ? 'A pending request is already under QA Manager review.'
+                        : 'Explain your laboratory responsibilities and justification for this role upgrade...'
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-400"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setIsRoleUpgradeOpen(false)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={upgradeSubmitting || hasPendingUpgrade || upgradeLoading}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    {upgradeSubmitting ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        Submitting...
+                      </>
+                    ) : (
+                      'Submit Request'
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

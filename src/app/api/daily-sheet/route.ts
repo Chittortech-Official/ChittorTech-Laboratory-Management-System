@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import { calculateBoguePhases, calculateCoalMetrics } from '@/lib/laboratory/bogueEngine';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -25,36 +25,32 @@ function toNum(v: any): number | null {
 // GET /api/daily-sheet?userId=...&date=YYYY-MM-DD
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, ['tester', 'technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
     const date = searchParams.get('date');
 
-    if (!userId || !date) {
-      return NextResponse.json({ success: false, error: 'userId and date are required' }, { status: 400 });
+    if (!date) {
+      return NextResponse.json({ success: false, error: 'date is required' }, { status: 400 });
     }
+
+    const isManager = auth.role === 'technical_manager' || auth.role === 'qa_manager';
+    const scopedUserId = isManager ? null : auth.session.sub;
 
     const supabase = getSupabase();
 
-    const [chemRes, mechRes, coalRes] = await Promise.all([
-      supabase
-        .from('laboratory_records')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('test_date', date),
-      supabase
-        .from('mechanical_test_records')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('test_date', date),
-      supabase
-        .from('coal_test_records')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('test_date', date),
-    ]);
+    let chemQuery = supabase.from('laboratory_records').select('*').eq('test_date', date);
+    let mechQuery = supabase.from('mechanical_test_records').select('*').eq('test_date', date);
+    let coalQuery = supabase.from('coal_test_records').select('*').eq('test_date', date);
+
+    if (scopedUserId) {
+      chemQuery = chemQuery.eq('user_id', scopedUserId);
+      mechQuery = mechQuery.eq('user_id', scopedUserId);
+      coalQuery = coalQuery.eq('user_id', scopedUserId);
+    }
+
+    const [chemRes, mechRes, coalRes] = await Promise.all([chemQuery, mechQuery, coalQuery]);
 
     return NextResponse.json({
       success: true,
@@ -72,7 +68,7 @@ export async function GET(request: Request) {
 // POST /api/daily-sheet - Save/Upsert entire daily sheet (Chemical + Mechanical + Coal)
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request, []);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();

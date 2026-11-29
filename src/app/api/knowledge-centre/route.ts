@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -13,26 +13,19 @@ function getSupabase() {
 
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request);
     if (!auth.ok) return auth.response;
 
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId') || '';
+    const userId = auth.session.sub;
 
     const supabase = getSupabase();
 
     const [articlesRes, revisionsRes, attemptsRes, checklistsRes, progressRes] = await Promise.all([
       supabase.from('knowledge_articles').select('*').order('updated_at', { ascending: false }).limit(50),
       supabase.from('knowledge_article_revisions').select('*').order('created_at', { ascending: false }).limit(100),
-      userId
-        ? supabase.from('knowledge_quiz_attempts').select('*').eq('user_id', userId).order('completed_at', { ascending: false }).limit(25)
-        : Promise.resolve({ data: [], error: null }),
-      userId
-        ? supabase.from('knowledge_checklist_responses').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(30)
-        : Promise.resolve({ data: [], error: null }),
-      userId
-        ? supabase.from('knowledge_user_progress').select('*').eq('user_id', userId)
-        : Promise.resolve({ data: [], error: null }),
+      supabase.from('knowledge_quiz_attempts').select('*').eq('user_id', userId).order('completed_at', { ascending: false }).limit(25),
+      supabase.from('knowledge_checklist_responses').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(30),
+      supabase.from('knowledge_user_progress').select('*').eq('user_id', userId),
     ]);
 
     const migrationRequired =
@@ -59,14 +52,22 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();
-    const { action, userId } = body;
+    const { action } = body;
+    const userId = auth.session.sub;
 
     if (!action) {
       return NextResponse.json({ success: false, error: 'action is required' }, { status: 400 });
+    }
+
+    if ((action === 'save_article' || action === 'update_article') && auth.role !== 'technical_manager' && auth.role !== 'qa_manager') {
+      return NextResponse.json(
+        { success: false, code: 'FORBIDDEN_ROLE', error: 'Only managers may modify shared Knowledge Centre articles.' },
+        { status: 403 }
+      );
     }
 
     const supabase = getSupabase();

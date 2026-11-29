@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { requireAuthenticatedSession } from '@/lib/auth/session';
+import { requireActiveUserSession } from '@/lib/auth/session';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -16,20 +16,13 @@ function getSupabase() {
 // GET /api/audit-logs?recordId=...&userId=...
 export async function GET(request: Request) {
   try {
-    const auth = requireAuthenticatedSession(request);
+    const auth = await requireActiveUserSession(request);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const recordId = searchParams.get('recordId');
-    const userId = searchParams.get('userId');
 
-    if (!recordId && !userId) {
-      return NextResponse.json(
-        { success: false, error: 'recordId or userId is required' },
-        { status: 400 }
-      );
-    }
-
+    const isManager = auth.role === 'technical_manager' || auth.role === 'qa_manager';
     const supabase = getSupabase();
 
     let query = supabase
@@ -38,10 +31,19 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
       .limit(200);
 
-    if (recordId) {
-      query = query.eq('record_id', recordId);
-    } else if (userId) {
-      query = query.eq('changed_by_id', userId);
+    if (auth.role === 'tester') {
+      // Prevent IDOR: Testers may only view audit logs for their own actions/records
+      query = query.eq('changed_by_id', auth.session.sub);
+      if (recordId) {
+        query = query.eq('record_id', recordId);
+      }
+    } else if (isManager) {
+      if (auth.role === 'technical_manager') {
+        query = query.in('action', ['CREATE', 'UPDATE', 'DELETE', 'RESTORE']);
+      }
+      if (recordId) {
+        query = query.eq('record_id', recordId);
+      }
     }
 
     const { data, error } = await query;

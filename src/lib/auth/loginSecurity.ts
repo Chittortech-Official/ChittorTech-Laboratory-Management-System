@@ -4,6 +4,16 @@ import os from 'os';
 import path from 'path';
 import { NextResponse } from 'next/server';
 import { extractCookieValue } from '@/lib/auth/session';
+import { getAdminSupabaseClient } from '@/lib/auth/roleStore';
+
+function isMissingSecurityTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const missing = err.code === '42P01' || err.code === 'PGRST205' || err.code === '42883' || Boolean(err.message?.includes('schema cache'));
+  if (missing && process.env.NODE_ENV === 'production') {
+    throw new Error('Required security database objects (ct_login_security_records) are unavailable in production.');
+  }
+  return missing;
+}
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 3;
 export const LOGIN_LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutes
@@ -199,17 +209,40 @@ export async function verifyTurnstileToken(
     };
   }
 
-  // Reject replayed CAPTCHA tokens atomically (prevents concurrent replay TOCTOU)
+  // Reject replayed CAPTCHA tokens atomically (shared PostgreSQL store with local fallback)
   const tokenHash = hashGuardKey(`turnstile-token:${trimmed}`);
   return withAccountMutex(`tok:${tokenHash}`, async () => {
-    const store = readLocalStore();
+    const admin = getAdminSupabaseClient();
     const nowMs = Date.now();
-    if (store.spentTokens[tokenHash] && store.spentTokens[tokenHash] > nowMs) {
-      return {
-        ok: false,
-        code: 'CAPTCHA_REPLAYED',
-        error: 'CAPTCHA verification has already been used or expired. Please complete it again.',
-      };
+    let useDb = Boolean(admin);
+
+    if (admin) {
+      const { data: existingTok, error: tokErr } = await admin
+        .from('ct_login_security_records')
+        .select('expires_at')
+        .eq('guard_key', tokenHash)
+        .maybeSingle();
+
+      if (isMissingSecurityTableError(tokErr)) {
+        useDb = false;
+      } else if (existingTok?.expires_at && new Date(existingTok.expires_at).getTime() > nowMs) {
+        return {
+          ok: false,
+          code: 'CAPTCHA_REPLAYED',
+          error: 'CAPTCHA verification has already been used or expired. Please complete it again.',
+        };
+      }
+    }
+
+    if (!useDb) {
+      const store = readLocalStore();
+      if (store.spentTokens[tokenHash] && store.spentTokens[tokenHash] > nowMs) {
+        return {
+          ok: false,
+          code: 'CAPTCHA_REPLAYED',
+          error: 'CAPTCHA verification has already been used or expired. Please complete it again.',
+        };
+      }
     }
 
     try {
@@ -249,9 +282,22 @@ export async function verifyTurnstileToken(
       }
 
       // Mark token spent for 5 minutes to prevent duplicate replay
-      const refreshedStore = readLocalStore();
-      refreshedStore.spentTokens[tokenHash] = Date.now() + 5 * 60 * 1000;
-      writeLocalStore(refreshedStore);
+      if (useDb && admin) {
+        const expIso = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        await admin.from('ct_login_security_records').upsert(
+          {
+            guard_key: tokenHash,
+            record_type: 'turnstile_token',
+            expires_at: expIso,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'guard_key' }
+        );
+      } else {
+        const refreshedStore = readLocalStore();
+        refreshedStore.spentTokens[tokenHash] = Date.now() + 5 * 60 * 1000;
+        writeLocalStore(refreshedStore);
+      }
 
       return { ok: true };
     } catch {
@@ -270,6 +316,39 @@ export async function checkIpRateLimit(
 ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const ipKey = hashGuardKey(`ip:${clientIp || 'unknown'}`);
   return withAccountMutex(`ip-rl:${ipKey}`, async () => {
+    const admin = getAdminSupabaseClient();
+    if (admin) {
+      const { data: row, error } = await admin
+        .from('ct_login_security_records')
+        .select('window_timestamps')
+        .eq('guard_key', ipKey)
+        .maybeSingle();
+
+      if (!isMissingSecurityTableError(error)) {
+        const rawArr = Array.isArray(row?.window_timestamps) ? (row.window_timestamps as number[]) : [];
+        const validTimestamps = rawArr.filter((ts) => typeof ts === 'number' && nowMs - ts < IP_RATE_LIMIT_WINDOW_MS);
+
+        if (validTimestamps.length >= IP_RATE_LIMIT_MAX_REQUESTS) {
+          const oldest = validTimestamps[0];
+          const retryAfterSeconds = Math.max(1, Math.ceil((IP_RATE_LIMIT_WINDOW_MS - (nowMs - oldest)) / 1000));
+          return { allowed: false, retryAfterSeconds };
+        }
+
+        validTimestamps.push(nowMs);
+        await admin.from('ct_login_security_records').upsert(
+          {
+            guard_key: ipKey,
+            record_type: 'ip',
+            window_timestamps: validTimestamps,
+            expires_at: new Date(nowMs + IP_RATE_LIMIT_WINDOW_MS).toISOString(),
+            updated_at: new Date(nowMs).toISOString(),
+          },
+          { onConflict: 'guard_key' }
+        );
+        return { allowed: true, retryAfterSeconds: 0 };
+      }
+    }
+
     const store = readLocalStore();
     const validTimestamps = (store.ipWindows[ipKey] || []).filter(
       (ts) => nowMs - ts < IP_RATE_LIMIT_WINDOW_MS
@@ -406,6 +485,28 @@ export async function checkAccountLockout(
   request?: Request
 ): Promise<AccountLockoutState> {
   const guardKey = hashGuardKey(`acct:${normalizeLoginEmail(email)}`);
+  const admin = getAdminSupabaseClient();
+
+  if (admin) {
+    const { data: row, error } = await admin
+      .from('ct_login_security_records')
+      .select('failed_attempts, locked_until')
+      .eq('guard_key', guardKey)
+      .maybeSingle();
+
+    if (!isMissingSecurityTableError(error)) {
+      const lockedUntilMs = row?.locked_until ? new Date(row.locked_until).getTime() : null;
+      if (lockedUntilMs && lockedUntilMs <= nowMs) {
+        await admin.from('ct_login_security_records').delete().eq('guard_key', guardKey);
+        return formatLockoutState(0, null, nowMs);
+      }
+      if (row) {
+        return formatLockoutState(row.failed_attempts || 0, lockedUntilMs, nowMs);
+      }
+      return formatLockoutState(0, null, nowMs);
+    }
+  }
+
   const store = readLocalStore();
   let rec: StoredAttemptRecord | null = store.accounts[guardKey] || null;
 
@@ -440,6 +541,22 @@ export async function recordAccountLoginFailure(
   request?: Request
 ): Promise<AccountLockoutState> {
   const guardKey = hashGuardKey(`acct:${normalizeLoginEmail(email)}`);
+  const admin = getAdminSupabaseClient();
+
+  if (admin) {
+    const { data: rpcData, error: rpcErr } = await admin.rpc('ct_record_login_failure', {
+      p_guard_key: guardKey,
+      p_max_attempts: MAX_FAILED_LOGIN_ATTEMPTS,
+      p_lockout_seconds: LOGIN_LOCKOUT_SECONDS,
+    });
+
+    if (!rpcErr && Array.isArray(rpcData) && rpcData[0]) {
+      const row = rpcData[0] as { failed_attempts: number; locked_until: string | null };
+      const lockedUntilMs = row.locked_until ? new Date(row.locked_until).getTime() : null;
+      return formatLockoutState(row.failed_attempts, lockedUntilMs, nowMs);
+    }
+  }
+
   const store = readLocalStore();
   let existing: StoredAttemptRecord | null = store.accounts[guardKey] || null;
   const cookieRec = request ? readSignedGuardCookie(request, guardKey, nowMs) : null;
@@ -471,6 +588,12 @@ export async function recordAccountLoginFailure(
 
 export async function resetAccountLoginFailures(email: string): Promise<void> {
   const guardKey = hashGuardKey(`acct:${normalizeLoginEmail(email)}`);
+  const admin = getAdminSupabaseClient();
+  if (admin) {
+    await admin.from('ct_login_security_records').delete().eq('guard_key', guardKey);
+    // Opportunistic cleanup of expired tracking records
+    await admin.from('ct_login_security_records').delete().lt('expires_at', new Date().toISOString());
+  }
   const store = readLocalStore();
   if (store.accounts[guardKey]) {
     delete store.accounts[guardKey];

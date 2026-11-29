@@ -1,5 +1,14 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { sendSupportTicketStatusEmail } from '@/lib/mail/mailer';
+
+function timingSafeSecretMatch(incoming: string | null, expected: string): boolean {
+  if (!incoming) return false;
+  const a = Buffer.from(incoming);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 interface SupabaseWebhookPayload {
   type?: 'INSERT' | 'UPDATE' | 'DELETE';
@@ -35,12 +44,16 @@ const NOTIFIABLE_STATUSES = new Set([
  */
 export async function POST(req: NextRequest) {
   try {
-    const configuredSecret = process.env.SUPPORT_WEBHOOK_SECRET;
-    if (configuredSecret) {
-      const incomingSecret = req.headers.get('x-webhook-secret');
-      if (incomingSecret !== configuredSecret) {
-        return NextResponse.json({ error: 'Unauthorized webhook request.' }, { status: 401 });
-      }
+    const configuredSecret = process.env.SUPPORT_WEBHOOK_SECRET?.trim();
+    if (!configuredSecret) {
+      return NextResponse.json(
+        { error: 'Webhook authentication is not configured on server.' },
+        { status: 500 }
+      );
+    }
+    const incomingSecret = req.headers.get('x-webhook-secret');
+    if (!timingSafeSecretMatch(incomingSecret, configuredSecret)) {
+      return NextResponse.json({ error: 'Unauthorized webhook request.' }, { status: 401 });
     }
 
     const payload = (await req.json()) as SupabaseWebhookPayload;

@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { UserProfile, AuthState, AccountRequestPayload } from '@/types';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { getRolePermissions } from '@/lib/auth/permissions';
 
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // Fixed 24 hours
 
@@ -29,8 +30,9 @@ interface AuthContextType extends AuthState {
   login: (email: string, password: string, captchaToken?: string) => Promise<LoginActionResult>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
-  submitAccountRequest: (payload: AccountRequestPayload) => Promise<{ success: boolean; requestId?: string; error?: string }>;
+  submitAccountRequest: (payload: AccountRequestPayload) => Promise<{ success: boolean; requestId?: string; emailSent?: boolean; emailError?: string | null; error?: string }>;
   updateProfile: (data: Partial<UserProfile>) => Promise<{ success: boolean; error?: string }>;
+  completeInitialPasswordChange: (newPassword: string, confirmPassword: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -99,10 +101,11 @@ function mapSupabaseUser(u: {
     id: u.id,
     email: u.email || '',
     fullName: u.user_metadata?.full_name || u.email?.split('@')[0] || 'QA Engineer',
-    role: u.user_metadata?.role || 'qa_engineer',
-    companyName: u.user_metadata?.company_name || 'Industrial Facility',
-    plantName: u.user_metadata?.plant_name || 'Main QA Lab',
-    designation: u.user_metadata?.designation || 'Quality Engineer',
+    role: 'tester',
+    mustChangePassword: Boolean(u.user_metadata?.must_change_password),
+    companyName: u.user_metadata?.company_name || 'ChittorTech',
+    plantName: u.user_metadata?.plant_name || 'ChittorTech Plant',
+    designation: u.user_metadata?.designation || 'Quality Assurance Personnel',
     createdAt: u.created_at,
   };
 }
@@ -117,8 +120,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const expiryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const periodicCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionMetaRef = useRef<SessionMeta | null>(null);
+  const userRef = useRef<UserProfile | null>(null);
   const explicitLogoutRef = useRef<boolean>(false);
   const expiryCleanupInFlightRef = useRef<boolean>(false);
+  const authEpochRef = useRef<number>(0);
+  const syncingSupabaseClientRef = useRef<boolean>(false);
+  const validationInFlightRef = useRef<Promise<{
+    authenticated: boolean;
+    expired?: boolean;
+    revoked?: boolean;
+    deleted?: boolean;
+    networkError?: boolean;
+    user?: UserProfile;
+    loginAt?: number;
+    expiresAt?: number;
+  }> | null>(null);
   const nativeFetchRef = useRef<typeof window.fetch | null>(null);
 
   const clearTimers = useCallback(() => {
@@ -141,10 +157,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (expiryCleanupInFlightRef.current) return;
     expiryCleanupInFlightRef.current = true;
     explicitLogoutRef.current = true;
+    authEpochRef.current += 1;
 
     try {
       clearTimers();
       sessionMetaRef.current = null;
+      userRef.current = null;
       setSessionLoginAt(null);
       setSessionExpiresAt(null);
       setUser(null);
@@ -186,6 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         expiresAt: strictExpiry,
       };
       sessionMetaRef.current = meta;
+      userRef.current = profile;
       setUser(profile);
       setSessionLoginAt(loginAt);
       setSessionExpiresAt(strictExpiry);
@@ -211,24 +230,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const validateServerSession = useCallback(async (): Promise<{
     authenticated: boolean;
     expired?: boolean;
+    revoked?: boolean;
+    deleted?: boolean;
     networkError?: boolean;
     user?: UserProfile;
     loginAt?: number;
     expiresAt?: number;
   }> => {
-    try {
-      const res = await fetchNative('/api/auth/session', {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!res.ok) {
-        return { authenticated: false };
-      }
-      return await res.json();
-    } catch {
-      return { authenticated: false, networkError: true };
+    if (validationInFlightRef.current) {
+      return validationInFlightRef.current;
     }
+    const promise = (async () => {
+      try {
+        const res = await fetchNative('/api/auth/session', {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          return { authenticated: false };
+        }
+        return await res.json();
+      } catch {
+        return { authenticated: false, networkError: true };
+      } finally {
+        validationInFlightRef.current = null;
+      }
+    })();
+    validationInFlightRef.current = promise;
+    return promise;
   }, [fetchNative]);
 
   useEffect(() => {
@@ -275,9 +305,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sessionMetaRef.current = cachedMeta;
       }
 
+      const initEpoch = authEpochRef.current;
+
       // 2. Authoritative server check (HttpOnly signed 24h cookie)
       const serverCheck = await validateServerSession();
-      if (!isMounted) return;
+      if (!isMounted || initEpoch !== authEpochRef.current) return;
 
       if (serverCheck.authenticated && serverCheck.user && serverCheck.loginAt && serverCheck.expiresAt) {
         applyAuthenticatedState(serverCheck.user, serverCheck.loginAt, serverCheck.expiresAt);
@@ -285,7 +317,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (serverCheck.expired) {
+      if (serverCheck.expired || serverCheck.revoked || serverCheck.deleted) {
         await performSessionTermination(false);
         if (isMounted) setLoading(false);
         return;
@@ -364,14 +396,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
 
           if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && session?.user) {
+            if (syncingSupabaseClientRef.current) return;
             const activeMeta = sessionMetaRef.current || readStoredSessionMeta();
             if (activeMeta && Date.now() >= activeMeta.expiresAt) {
               void performSessionTermination(true);
               return;
             }
             if (activeMeta && activeMeta.userId === session.user.id) {
-              // Strictly preserve original loginAt and expiresAt on token refresh (no sliding extension)
-              applyAuthenticatedState(mapSupabaseUser(session.user), activeMeta.loginAt, activeMeta.expiresAt);
+              const eventEpoch = authEpochRef.current;
+              void validateServerSession().then((serverCheck) => {
+                if (!isMounted || eventEpoch !== authEpochRef.current) return;
+                if (serverCheck.authenticated && serverCheck.user && serverCheck.loginAt && serverCheck.expiresAt) {
+                  applyAuthenticatedState(serverCheck.user, serverCheck.loginAt, serverCheck.expiresAt);
+                } else if (serverCheck.expired || serverCheck.revoked || serverCheck.deleted) {
+                  void performSessionTermination(false);
+                }
+              });
             }
           }
         });
@@ -386,9 +426,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (activeMeta && Date.now() >= activeMeta.expiresAt) {
         void performSessionTermination(true);
       } else if (activeMeta) {
+        const focusEpoch = authEpochRef.current;
         void validateServerSession().then((serverCheck) => {
-          if (!isMounted) return;
-          if (!serverCheck.authenticated && (serverCheck.expired || !sessionMetaRef.current)) {
+          if (!isMounted || focusEpoch !== authEpochRef.current) return;
+          if (serverCheck.authenticated && serverCheck.user && serverCheck.loginAt && serverCheck.expiresAt) {
+            applyAuthenticatedState(serverCheck.user, serverCheck.loginAt, serverCheck.expiresAt);
+          } else if (!serverCheck.authenticated && (serverCheck.expired || serverCheck.revoked || serverCheck.deleted || !sessionMetaRef.current)) {
             void performSessionTermination(false);
           }
         });
@@ -462,6 +505,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    // Apply authoritative server session immediately and advance epoch so stale checks are ignored
+    authEpochRef.current += 1;
+    applyAuthenticatedState(sessionData.user, sessionData.loginAt, sessionData.expiresAt);
+    setLoading(false);
+
     // Keep client Supabase SDK session synchronized for profile updates when Supabase is enabled
     if (
       isSupabaseConfigured() &&
@@ -470,17 +518,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ) {
       const supabase = getSupabaseClient();
       if (supabase) {
-        await supabase.auth
-          .setSession({
-            access_token: sessionData.supabaseSession.access_token,
-            refresh_token: sessionData.supabaseSession.refresh_token,
-          })
-          .catch(() => {});
+        syncingSupabaseClientRef.current = true;
+        try {
+          await supabase.auth
+            .setSession({
+              access_token: sessionData.supabaseSession.access_token,
+              refresh_token: sessionData.supabaseSession.refresh_token,
+            })
+            .catch(() => {});
+        } finally {
+          syncingSupabaseClientRef.current = false;
+        }
       }
     }
 
-    applyAuthenticatedState(sessionData.user, sessionData.loginAt, sessionData.expiresAt);
-    setLoading(false);
     return { success: true };
   };
 
@@ -488,23 +539,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await performSessionTermination(true);
   };
 
-  const resetPassword = async (email: string): Promise<{ success: boolean; error?: string }> => {
-    if (isSupabaseConfigured()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) return { success: false, error: 'Database connection unavailable' };
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined,
-      });
-      if (error) {
-        return { success: false, error: error.message };
-      }
-      return { success: true };
-    } else {
-      return { success: true };
-    }
+  const resetPassword = async (_email: string): Promise<{ success: boolean; error?: string }> => {
+    return {
+      success: false,
+      error: 'Password resets are managed by the QA Manager through Administration.',
+    };
   };
 
-  const submitAccountRequest = async (payload: AccountRequestPayload): Promise<{ success: boolean; requestId?: string; error?: string }> => {
+  const submitAccountRequest = async (payload: AccountRequestPayload): Promise<{ success: boolean; requestId?: string; emailSent?: boolean; emailError?: string | null; error?: string }> => {
     try {
       const response = await fetchNative('/api/account-request', {
         method: 'POST',
@@ -517,7 +559,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: data.error || 'Failed to submit account request.' };
       }
 
-      return { success: true, requestId: data.requestId };
+      return {
+        success: true,
+        requestId: data.requestId,
+        emailSent: data.emailSent,
+        emailError: data.emailError ?? null,
+      };
     } catch (err: any) {
       console.error('Submit account request error:', err);
       return { success: false, error: err.message || 'Connection error. Please try again.' };
@@ -526,21 +573,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = async (data: Partial<UserProfile>): Promise<{ success: boolean; error?: string }> => {
     try {
+      const currentRole = userRef.current?.role || user?.role;
+      if (!getRolePermissions(currentRole).editProfile) {
+        return { success: false, error: 'Profile modification is not permitted for your role.' };
+      }
+
       const activeMeta = sessionMetaRef.current || readStoredSessionMeta();
       if (!activeMeta || Date.now() >= activeMeta.expiresAt) {
         await performSessionTermination(true);
         return { success: false, error: 'Session expired. Please sign in again.' };
       }
 
+      // Never allow client-side role, id, email, or active status mutation
+      const { role: _ignoredRole, id: _ignoredId, email: _ignoredEmail, isActive: _ignoredActive, ...safeUpdates } = data;
       const updatedUser: UserProfile = {
         ...(user || {
           id: activeMeta.userId,
           email: '',
           fullName: 'QA Specialist',
         }),
-        ...data,
+        ...safeUpdates,
       };
 
+      userRef.current = updatedUser;
       setUser(updatedUser);
       persistSessionLocally(updatedUser, activeMeta);
 
@@ -553,7 +608,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               company_name: updatedUser.companyName,
               plant_name: updatedUser.plantName,
               designation: updatedUser.designation,
-              role: updatedUser.role,
             },
           });
           const { data: sess } = await supabase.auth.getSession();
@@ -578,6 +632,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const completeInitialPasswordChange = async (
+    newPassword: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const response = await fetchNative('/api/auth/password-updated', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ newPassword, confirmPassword }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update password.' };
+      }
+
+      authEpochRef.current += 1;
+      if (data.user) {
+        setUser(data.user);
+        userRef.current = data.user;
+        if (sessionMetaRef.current) {
+          persistSessionLocally(data.user, sessionMetaRef.current);
+        }
+      } else if (userRef.current) {
+        const nextUser = { ...userRef.current, mustChangePassword: false };
+        setUser(nextUser);
+        userRef.current = nextUser;
+        if (sessionMetaRef.current) {
+          persistSessionLocally(nextUser, sessionMetaRef.current);
+        }
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update password.' };
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -591,6 +684,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resetPassword,
         submitAccountRequest,
         updateProfile,
+        completeInitialPasswordChange,
       }}
     >
       {children}

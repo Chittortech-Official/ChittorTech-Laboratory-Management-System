@@ -697,7 +697,7 @@ export const LaboratoryResourcesView: React.FC<LaboratoryResourcesViewProps> = (
                         </td>
                         <td className="py-2.5 px-2.5 xl:px-3 text-[#64748B] min-w-[110px]">
                           <div className="break-all">{item.serial_number || '—'}</div>
-                          <div className="text-[11px]">{item.location || 'Main QA Lab'}</div>
+                          <div className="text-[11px]">{item.location || 'ChittorTech Plant'}</div>
                         </td>
                         <td className="py-2.5 px-2.5 xl:px-3 font-mono whitespace-nowrap">{item.last_calibration_date || '—'}</td>
                         <td className="py-2.5 px-2.5 xl:px-3 whitespace-nowrap">
