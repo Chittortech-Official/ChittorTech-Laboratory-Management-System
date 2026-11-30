@@ -379,6 +379,34 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
                 <strong className="text-slate-900">Notes:</strong> {record.notes}
               </div>
             )}
+
+            {record.bench_observations && (
+              <div className="mt-3 p-4 rounded-xl bg-blue-50/40 border border-blue-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-blue-950 uppercase tracking-wider">
+                    Bench Data Observations &amp; Calculated Results ({String(record.bench_form_type || '').replace(/_/g, ' ').toUpperCase()})
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Start: <strong>{record.testing_start_date || '—'}</strong> &bull; Completed:{' '}
+                    <strong>{record.testing_completed_date || '—'}</strong>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                  <div className="p-3 bg-white rounded-lg border border-slate-200 overflow-x-auto">
+                    <div className="font-bold text-slate-700 mb-1.5">Calculated Summary</div>
+                    <pre className="font-mono text-slate-800 whitespace-pre-wrap break-words">
+                      {JSON.stringify((record.bench_observations as any).calculated || {}, null, 2)}
+                    </pre>
+                  </div>
+                  <div className="p-3 bg-white rounded-lg border border-slate-200 overflow-x-auto max-h-60 overflow-y-auto">
+                    <div className="font-bold text-slate-700 mb-1.5">Raw Bench Observations</div>
+                    <pre className="font-mono text-slate-700 whitespace-pre-wrap break-words">
+                      {JSON.stringify((record.bench_observations as any).raw || {}, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Chronological Approval & Revision Timeline */}

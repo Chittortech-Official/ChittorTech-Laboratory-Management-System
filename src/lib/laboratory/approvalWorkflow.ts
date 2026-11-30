@@ -118,6 +118,17 @@ export function validateLabRecordForSubmission(record: Partial<LaboratoryRecord>
     return { valid: false, error: 'Sample ID is required before submitting for technical review.' };
   }
 
+  if (record.bench_form_type === 'mechanical') {
+    const obs = record.bench_observations as Record<string, any> | null | undefined;
+    if (!obs || typeof obs !== 'object' || !obs.calculated) {
+      return {
+        valid: false,
+        error: 'Complete mechanical bench observations and calculated results before submitting for technical review.',
+      };
+    }
+    return { valid: true };
+  }
+
   const hasAtLeastOneMeasurement = NUMERIC_OXIDE_FIELDS.some((key) => {
     const val = record[key];
     return val !== null && val !== undefined && String(val).trim() !== '' && !isNaN(Number(val));

@@ -150,6 +150,60 @@ export async function POST(
       );
     }
 
+    // 3. Sync sample category testing status & completion dates if linked to a Service Request Sample
+    if (existingRecord.request_sample_id && existingRecord.bench_form_type) {
+      const isMech = existingRecord.bench_form_type === 'mechanical';
+      const statusMap: Record<string, string> = {
+        submit: 'submitted',
+        resubmit: 'submitted',
+        tech_approve: 'tech_approved',
+        tech_return: 'returned',
+        qa_return: 'returned',
+        qa_approve: 'completed',
+      };
+      const nextCatStatus = statusMap[action];
+      if (nextCatStatus) {
+        const { data: sampleRow } = await supabase
+          .from('laboratory_request_samples')
+          .select('*')
+          .eq('id', existingRecord.request_sample_id)
+          .maybeSingle();
+
+        if (sampleRow) {
+          const patch: Record<string, any> = isMech
+            ? { mechanical_testing_status: nextCatStatus }
+            : { chemical_testing_status: nextCatStatus };
+
+          const nextChem = isMech ? sampleRow.chemical_testing_status : nextCatStatus;
+          const nextMech = isMech ? nextCatStatus : sampleRow.mechanical_testing_status;
+          const needsChem = (sampleRow.chemical_tests?.length || 0) > 0;
+          const needsMech = (sampleRow.mechanical_tests?.length || 0) > 0;
+          const allDone =
+            (needsChem || needsMech) &&
+            (!needsChem || nextChem === 'completed') &&
+            (!needsMech || nextMech === 'completed');
+
+          if (allDone) {
+            patch.allocation_status = 'completed';
+            const completionDates = [
+              sampleRow.chemical_date_of_testing_complete,
+              sampleRow.mechanical_date_of_testing_complete,
+              existingRecord.testing_completed_date,
+            ].filter(Boolean) as string[];
+            patch.date_of_testing_complete =
+              completionDates.length > 0 ? completionDates.sort().slice(-1)[0] : new Date().toISOString().slice(0, 10);
+          } else {
+            patch.allocation_status = 'in_progress';
+          }
+
+          await supabase
+            .from('laboratory_request_samples')
+            .update(patch)
+            .eq('id', sampleRow.id);
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       eventType: rpcResult.eventType,

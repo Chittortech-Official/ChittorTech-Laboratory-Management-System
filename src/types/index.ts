@@ -158,9 +158,28 @@ export interface LaboratoryRecord {
   return_remarks?: string | null;
   finalized_at?: string | null;
   is_locked?: boolean;
+  // Bench Data Result Entry linkage
+  request_sample_id?: string | null;
+  request_id?: string | null;
+  bench_form_type?: BenchFormType | null;
+  bench_observations?: Record<string, any> | null;
+  testing_start_date?: string | null;
+  testing_completed_date?: string | null;
   created_at: string;
   updated_at: string;
 }
+
+export type BenchFormType = 'chemical_opc' | 'chemical_ppc' | 'mechanical';
+
+export type CategoryTestingStatus =
+  | 'not_required'
+  | 'pending'
+  | 'draft'
+  | 'in_progress'
+  | 'submitted'
+  | 'tech_approved'
+  | 'returned'
+  | 'completed';
 
 export type LaboratoryRecordPayload = Omit<LaboratoryRecord, 'id' | 'created_at' | 'updated_at'>;
 
@@ -250,6 +269,12 @@ export interface LaboratoryRequestSample {
   // Future-stage fields (optional at allotment)
   date_of_testing?: string | null;
   date_of_testing_complete?: string | null;
+  chemical_testing_status?: CategoryTestingStatus;
+  mechanical_testing_status?: CategoryTestingStatus;
+  chemical_date_of_testing?: string | null;
+  chemical_date_of_testing_complete?: string | null;
+  mechanical_date_of_testing?: string | null;
+  mechanical_date_of_testing_complete?: string | null;
   test_certificate_no?: string | null;
   test_certificate_date?: string | null;
   date_of_sample_disposal?: string | null;

@@ -10,18 +10,22 @@ import {
   Eye,
   Clock,
   AlertCircle,
+  FlaskConical,
+  Hammer,
 } from 'lucide-react';
-import { LabRole, LaboratoryServiceRequest, UserProfile } from '@/types';
+import { BenchFormType, LabRole, LaboratoryServiceRequest, UserProfile } from '@/types';
 import {
   CHEMICAL_TEST_OPTIONS,
   computeAllocationProgress,
   MECHANICAL_TEST_OPTIONS,
   SERVICE_REQUEST_STATUS_META,
 } from '@/lib/laboratory/serviceRequestConstants';
+import { getApplicableBenchForms } from '@/lib/laboratory/benchDataEngine';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { TestRequestForm } from './TestRequestForm';
 import { ActiveTesterOption, FeasibilityReviewModal } from './FeasibilityReviewModal';
+import { BenchDataWorkspace } from './bench/BenchDataWorkspace';
 
 interface LaboratoryRequestsViewProps {
   user: UserProfile | null;
@@ -73,6 +77,10 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   const [tableMissing, setTableMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<LaboratoryServiceRequest | null>(null);
+  const [activeBenchTarget, setActiveBenchTarget] = useState<{
+    sampleId: string;
+    formType: BenchFormType;
+  } | null>(null);
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -367,114 +375,229 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       )}
 
       {/* 4. My Assigned Work (Tester) */}
-      {subTab === 'my_assigned' && isTester && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-            <h3 className="text-sm font-bold text-slate-900">My Assigned Work</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Samples allocated to you by the Technical Manager after feasibility approval.
-            </p>
-          </div>
+      {subTab === 'my_assigned' && isTester && activeBenchTarget && (
+        <BenchDataWorkspace
+          sampleId={activeBenchTarget.sampleId}
+          initialFormType={activeBenchTarget.formType}
+          user={user}
+          onBack={() => {
+            setActiveBenchTarget(null);
+            loadData(true);
+          }}
+        />
+      )}
+
+      {subTab === 'my_assigned' && isTester && !activeBenchTarget && (
+        <div className="space-y-4">
           {loading ? (
-            <div className="p-10 text-center text-xs text-slate-500">Loading assigned samples...</div>
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+              Loading assigned samples...
+            </div>
           ) : myAssignedSamples.length === 0 ? (
-            <div className="p-10 text-center space-y-2">
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
               <Briefcase className="w-8 h-8 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-slate-700">No work currently assigned to you</p>
-              <p className="text-xs text-slate-500">Approved requests allocated by the Technical Manager will appear here automatically.</p>
+              <p className="text-xs text-slate-500">
+                Approved requests allocated by the Technical Manager will appear here automatically.
+              </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4">Request #</th>
-                    <th className="py-3 px-4">Sample Code &amp; Product</th>
-                    <th className="py-3 px-4">Assigned Category</th>
-                    <th className="py-3 px-4">Requested Testing Parameters</th>
-                    <th className="py-3 px-4">Assigned By &amp; Date</th>
-                    <th className="py-3 px-4">Status &amp; Remarks</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {myAssignedSamples.map(({ request, sample }) => {
-                    const isChemAssigned = sample.chemical_tester_id === user?.id;
-                    const isMechAssigned = sample.mechanical_tester_id === user?.id;
-                    const legacyBoth = !isChemAssigned && !isMechAssigned && sample.assigned_tester_id === user?.id;
-                    const showChem = isChemAssigned || (legacyBoth && sample.chemical_tests.length > 0);
-                    const showMech = isMechAssigned || (legacyBoth && sample.mechanical_tests.length > 0);
+            (() => {
+              const uid = user?.id || '';
+              const sectionDefs: {
+                formType: BenchFormType;
+                title: string;
+                subtitle: string;
+                icon: React.ReactNode;
+              }[] = [
+                {
+                  formType: 'chemical_opc',
+                  title: 'Chemical Analysis — OPC',
+                  subtitle: 'OPC Grade 43 & OPC Grade 53 chemical bench assignments (IS 4032)',
+                  icon: <FlaskConical className="w-4 h-4 text-blue-600" />,
+                },
+                {
+                  formType: 'chemical_ppc',
+                  title: 'Chemical Analysis — PPC',
+                  subtitle: 'PPC & PPC perf. + chemical bench assignments (IS 4032 / IS 1489)',
+                  icon: <FlaskConical className="w-4 h-4 text-indigo-600" />,
+                },
+                {
+                  formType: 'mechanical',
+                  title: 'Mechanical Testing',
+                  subtitle: 'Physical & compressive strength assignments (IS 4031 Parts 2–6)',
+                  icon: <Hammer className="w-4 h-4 text-emerald-600" />,
+                },
+              ];
 
-                    const categoryLabel =
-                      showChem && showMech
-                        ? 'Chemical & Mechanical'
-                        : showChem
-                        ? 'Chemical Testing'
-                        : 'Mechanical Testing';
+              return sectionDefs.map((sec) => {
+                const items = myAssignedSamples.filter(({ sample }) =>
+                  getApplicableBenchForms(sample, uid).includes(sec.formType)
+                );
+                const newCount = items.filter(({ sample }) => {
+                  const st =
+                    sec.formType === 'mechanical'
+                      ? sample.mechanical_testing_status || 'pending'
+                      : sample.chemical_testing_status || 'pending';
+                  return st === 'pending';
+                }).length;
 
-                    return (
-                      <tr key={sample.id} className="hover:bg-slate-50/70">
-                        <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                          {request.request_number}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-mono font-bold text-blue-800">
-                            {sample.sample_code_no || sample.sample_lab_id || 'Pending Code'}
+                return (
+                  <div
+                    key={sec.formType}
+                    className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden"
+                  >
+                    <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {sec.icon}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-sm font-bold text-slate-900">{sec.title}</h3>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">
+                              {items.length}
+                            </span>
+                            {newCount > 0 && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                                {newCount} New
+                              </span>
+                            )}
                           </div>
-                          <div className="font-semibold text-slate-900">{sample.product_type}</div>
-                          {sample.sample_description && (
-                            <div className="text-[11px] text-slate-500">{sample.sample_description}</div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
-                            {categoryLabel}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 max-w-[300px]">
-                          {showMech && (
-                            <div className="text-[11px] text-slate-700">
-                              <strong>Mech:</strong>{' '}
-                              {sample.mechanical_tests.map((k) => MECH_MAP[k] || k).join(', ') || 'None'}
-                            </div>
-                          )}
-                          {showChem && (
-                            <div className="text-[11px] text-slate-700 mt-0.5">
-                              <strong>Chem:</strong>{' '}
-                              {sample.chemical_tests.map((k) => CHEM_MAP[k] || k).join(', ') || 'None'}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="font-semibold text-slate-800">
-                            {sample.allotted_by_name || sample.assigned_by_name || 'Technical Manager'}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {sample.allotted_at
-                              ? formatDateDDMMYYYY(sample.allotted_at)
-                              : sample.assignment_date
-                              ? formatDateDDMMYYYY(sample.assignment_date)
-                              : '—'}
-                          </div>
-                          {sample.expected_completion_date && (
-                            <div className="text-[11px] text-blue-700 font-mono">
-                              Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            Assigned
-                          </span>
-                          <div className="text-[11px] text-slate-600 mt-1">
-                            {sample.allotment_remarks || sample.special_instructions || '—'}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <p className="text-[11px] text-slate-500">{sec.subtitle}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {items.length === 0 ? (
+                      <div className="px-4 py-5 text-xs text-slate-500">
+                        No {sec.title} samples currently assigned.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              <th className="py-2.5 px-4">Request #</th>
+                              <th className="py-2.5 px-4">Sample Code &amp; Product</th>
+                              <th className="py-2.5 px-4">Requested Parameters</th>
+                              <th className="py-2.5 px-4">Assigned By &amp; Date</th>
+                              <th className="py-2.5 px-4">Progress Status</th>
+                              <th className="py-2.5 px-4 text-right">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {items.map(({ request, sample }) => {
+                              const isMechSec = sec.formType === 'mechanical';
+                              const st = isMechSec
+                                ? sample.mechanical_testing_status || 'pending'
+                                : sample.chemical_testing_status || 'pending';
+                              const paramList = isMechSec
+                                ? sample.mechanical_tests.map((k) => MECH_MAP[k] || k)
+                                : sample.chemical_tests.map((k) => CHEM_MAP[k] || k);
+
+                              const isNew = st === 'pending';
+                              const isReturned = st === 'returned';
+                              const isSubmittedOrDone =
+                                st === 'submitted' || st === 'tech_approved' || st === 'completed';
+
+                              const statusBadgeCls = isNew
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : isReturned
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : isSubmittedOrDone
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-blue-50 text-blue-800 border-blue-200';
+
+                              const actionLabel = isSubmittedOrDone
+                                ? 'View Results'
+                                : isReturned
+                                ? 'Correct & Resubmit'
+                                : st === 'draft' || st === 'in_progress'
+                                ? 'Continue Testing'
+                                : 'Enter Test Results';
+
+                              return (
+                                <tr
+                                  key={`${sample.id}-${sec.formType}`}
+                                  className="hover:bg-slate-50/70"
+                                >
+                                  <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
+                                    <div className="flex items-center gap-1.5">
+                                      <span>{request.request_number}</span>
+                                      {isNew && (
+                                        <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold uppercase">
+                                          New
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="font-mono font-bold text-blue-800">
+                                      {sample.sample_code_no || sample.sample_lab_id || 'Pending Code'}
+                                    </div>
+                                    <div className="font-semibold text-slate-900">{sample.product_type}</div>
+                                    {sample.sample_description && (
+                                      <div className="text-[11px] text-slate-500">{sample.sample_description}</div>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4 max-w-[300px] text-[11px] text-slate-700">
+                                    {paramList.join(', ') || 'None'}
+                                  </td>
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    <div className="font-semibold text-slate-800">
+                                      {sample.allotted_by_name || sample.assigned_by_name || 'Technical Manager'}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {sample.allotted_at
+                                        ? formatDateDDMMYYYY(sample.allotted_at)
+                                        : sample.assignment_date
+                                        ? formatDateDDMMYYYY(sample.assignment_date)
+                                        : '—'}
+                                    </div>
+                                    {sample.expected_completion_date && (
+                                      <div className="text-[11px] text-blue-700 font-mono">
+                                        Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadgeCls}`}
+                                    >
+                                      {st === 'pending' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
+                                    </span>
+                                    {(sample.allotment_remarks || sample.special_instructions) && (
+                                      <div className="text-[11px] text-slate-600 mt-1">
+                                        {sample.allotment_remarks || sample.special_instructions}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setActiveBenchTarget({ sampleId: sample.id, formType: sec.formType })
+                                      }
+                                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                        isSubmittedOrDone
+                                          ? 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                          : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
+                                      }`}
+                                    >
+                                      <FlaskConical className="w-3.5 h-3.5" />
+                                      {actionLabel}
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()
           )}
         </div>
       )}

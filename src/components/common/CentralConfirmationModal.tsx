@@ -134,7 +134,7 @@ export const CentralConfirmationModal: React.FC<CentralConfirmationModalProps> =
         {/* Contextual Success Message */}
         <p
           id="confirmation-modal-message"
-          className="text-xs sm:text-sm font-semibold text-slate-700 leading-relaxed max-w-xs mx-auto"
+          className="text-xs sm:text-sm font-semibold text-slate-700 leading-relaxed max-w-md mx-auto whitespace-pre-line max-h-60 overflow-y-auto"
         >
           {message}
         </p>
