@@ -17,6 +17,7 @@ import { useBenchKeyboardNav } from './useBenchKeyboardNav';
 import { readLocalDraftBackup, useBenchAutosave } from './useBenchAutosave';
 import { DraftSaveIndicator } from './DraftSaveIndicator';
 import { BenchPrintPreviewModal } from './BenchPrintPreviewModal';
+import { DecimalInput, WeightInput } from './WeightInput';
 
 interface MechanicalBenchFormProps {
   sampleId: string;
@@ -391,26 +392,26 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
                   <tr key={idx}>
                     <td className="py-1.5 px-2 font-semibold text-slate-600">#{idx + 1}</td>
                     <td className="py-1.5 px-2">
-                      <input type="number" step="0.1" data-field={`nc_wt_${idx}`} disabled={isReadOnly} value={toInputVal(rep.sample_wt_g)} onChange={(e) => {
+                      <WeightInput dataField={`nc_wt_${idx}`} disabled={isReadOnly} value={rep.sample_wt_g} onChange={(v) => {
                         markSectionDirty('normal_consistency');
                         const next = [...obs.consistency_replicates];
-                        next[idx] = { ...next[idx], sample_wt_g: numOrNull(e.target.value) };
+                        next[idx] = { ...next[idx], sample_wt_g: v };
                         setObs((p) => ({ ...p, consistency_replicates: next }));
                       }} className={fieldCls(`nc_wt_${idx}`)} />
                     </td>
                     <td className="py-1.5 px-2">
-                      <input type="number" step="0.1" data-field={`nc_water_${idx}`} disabled={isReadOnly} value={toInputVal(rep.water_taken_ml)} onChange={(e) => {
+                      <DecimalInput dataField={`nc_water_${idx}`} disabled={isReadOnly} value={rep.water_taken_ml} onChange={(v) => {
                         markSectionDirty('normal_consistency');
                         const next = [...obs.consistency_replicates];
-                        next[idx] = { ...next[idx], water_taken_ml: numOrNull(e.target.value) };
+                        next[idx] = { ...next[idx], water_taken_ml: v };
                         setObs((p) => ({ ...p, consistency_replicates: next }));
                       }} className={fieldCls(`nc_water_${idx}`)} />
                     </td>
                     <td className="py-1.5 px-2">
-                      <input type="number" step="0.1" data-field={`nc_pen_${idx}`} disabled={isReadOnly} value={toInputVal(rep.plunger_penetration_mm)} onChange={(e) => {
+                      <DecimalInput dataField={`nc_pen_${idx}`} disabled={isReadOnly} value={rep.plunger_penetration_mm} onChange={(v) => {
                         markSectionDirty('normal_consistency');
                         const next = [...obs.consistency_replicates];
-                        next[idx] = { ...next[idx], plunger_penetration_mm: numOrNull(e.target.value) };
+                        next[idx] = { ...next[idx], plunger_penetration_mm: v };
                         setObs((p) => ({ ...p, consistency_replicates: next }));
                       }} className={fieldCls(`nc_pen_${idx}`)} />
                     </td>
@@ -507,10 +508,10 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
                 {obs.fineness_replicates.map((rep, idx) => (
                   <tr key={idx}>
                     <td className="py-1.5 px-2 font-semibold text-slate-600">#{idx + 1}</td>
-                    <td className="py-1.5 px-2"><input type="number" step="0.001" data-field={`fin_wt_${idx}`} disabled={isReadOnly} value={toInputVal(rep.sample_wt_g)} onChange={(e) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], sample_wt_g: numOrNull(e.target.value) }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_wt_${idx}`)} /></td>
-                    <td className="py-1.5 px-2"><input type="number" step="0.1" data-field={`fin_t_${idx}`} disabled={isReadOnly} value={toInputVal(rep.observed_time_sec)} onChange={(e) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], observed_time_sec: numOrNull(e.target.value) }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_t_${idx}`)} /></td>
-                    <td className="py-1.5 px-2"><input type="number" step="0.0001" data-field={`fin_k_${idx}`} disabled={isReadOnly} value={toInputVal(rep.apparatus_constant_k)} onChange={(e) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], apparatus_constant_k: numOrNull(e.target.value) }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_k_${idx}`)} /></td>
-                    <td className="py-1.5 px-2"><input type="number" step="0.01" data-field={`fin_r_${idx}`} disabled={isReadOnly} value={toInputVal(rep.cement_density_r)} onChange={(e) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], cement_density_r: numOrNull(e.target.value) }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_r_${idx}`)} /></td>
+                    <td className="py-1.5 px-2"><WeightInput dataField={`fin_wt_${idx}`} disabled={isReadOnly} value={rep.sample_wt_g} onChange={(v) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], sample_wt_g: v }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_wt_${idx}`)} /></td>
+                    <td className="py-1.5 px-2"><DecimalInput dataField={`fin_t_${idx}`} disabled={isReadOnly} value={rep.observed_time_sec} onChange={(v) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], observed_time_sec: v }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_t_${idx}`)} /></td>
+                    <td className="py-1.5 px-2"><DecimalInput dataField={`fin_k_${idx}`} disabled={isReadOnly} value={rep.apparatus_constant_k} onChange={(v) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], apparatus_constant_k: v }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_k_${idx}`)} /></td>
+                    <td className="py-1.5 px-2"><DecimalInput dataField={`fin_r_${idx}`} disabled={isReadOnly} value={rep.cement_density_r} onChange={(v) => { markSectionDirty('fineness_blaine'); const next = [...obs.fineness_replicates]; next[idx] = { ...next[idx], cement_density_r: v }; setObs((p) => ({ ...p, fineness_replicates: next })); }} className={fieldCls(`fin_r_${idx}`)} /></td>
                     <td className="py-1.5 px-2"><input readOnly value={calc.fineness_values[idx] ?? '—'} className={calcCls} /></td>
                   </tr>
                 ))}
@@ -563,7 +564,7 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end">
             <div>
               <label className={lblCls}>Sample Wt (g)</label>
-              <input type="number" step="1" data-field="setting_wt" disabled={isReadOnly} value={toInputVal(obs.setting_time_sample_wt_g)} onChange={(e) => { markSectionDirty('setting_time'); setObs((p) => ({ ...p, setting_time_sample_wt_g: numOrNull(e.target.value) })); }} className={fieldCls('setting_wt')} />
+              <WeightInput dataField="setting_wt" disabled={isReadOnly} value={obs.setting_time_sample_wt_g} onChange={(v) => { markSectionDirty('setting_time'); setObs((p) => ({ ...p, setting_time_sample_wt_g: v })); }} className={fieldCls('setting_wt')} />
             </div>
             <div>
               <label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Water Req. (ml)</label>
@@ -631,13 +632,13 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
               </div>
               <FractionFormula prefix="Water (ml)" numerator={<>Consistency (%) &times; 0.78 &times; Sample Wt</>} denominator="100" />
               <div className="grid grid-cols-2 gap-2">
-                <div><label className={lblCls}>Sample Wt (g)</label><input type="number" step="1" data-field="le_wt" disabled={isReadOnly} value={toInputVal(obs.le_chatelier_sample_wt_g)} onChange={(e) => { markSectionDirty('soundness_le_chatelier'); setObs((p) => ({ ...p, le_chatelier_sample_wt_g: numOrNull(e.target.value) })); }} className={fieldCls('le_wt')} /></div>
+                <div><label className={lblCls}>Sample Wt (g)</label><WeightInput dataField="le_wt" disabled={isReadOnly} value={obs.le_chatelier_sample_wt_g} onChange={(v) => { markSectionDirty('soundness_le_chatelier'); setObs((p) => ({ ...p, le_chatelier_sample_wt_g: v })); }} className={fieldCls('le_wt')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Water Req. (ml)</label><input readOnly value={calc.le_chatelier_water_required_ml ?? '—'} className={calcCls} /></div>
               </div>
               {obs.le_chatelier_replicates.map((rep, idx) => (
                 <div key={idx} className="grid grid-cols-3 gap-2">
-                  <div><label className={lblCls}>Before x<sub>1</sub> (mm)</label><input type="number" step="0.1" data-field={`le_x1_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x1_before_mm)} onChange={(e) => { markSectionDirty('soundness_le_chatelier'); const next = [...obs.le_chatelier_replicates]; next[idx] = { ...next[idx], x1_before_mm: numOrNull(e.target.value) }; setObs((p) => ({ ...p, le_chatelier_replicates: next })); }} className={fieldCls(`le_x1_${idx}`)} /></div>
-                  <div><label className={lblCls}>After x<sub>2</sub> (mm)</label><input type="number" step="0.1" data-field={`le_x2_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x2_after_mm)} onChange={(e) => { markSectionDirty('soundness_le_chatelier'); const next = [...obs.le_chatelier_replicates]; next[idx] = { ...next[idx], x2_after_mm: numOrNull(e.target.value) }; setObs((p) => ({ ...p, le_chatelier_replicates: next })); }} className={fieldCls(`le_x2_${idx}`)} /></div>
+                  <div><label className={lblCls}>Before x<sub>1</sub> (mm)</label><DecimalInput dataField={`le_x1_${idx}`} disabled={isReadOnly} value={rep.x1_before_mm} onChange={(v) => { markSectionDirty('soundness_le_chatelier'); const next = [...obs.le_chatelier_replicates]; next[idx] = { ...next[idx], x1_before_mm: v }; setObs((p) => ({ ...p, le_chatelier_replicates: next })); }} className={fieldCls(`le_x1_${idx}`)} /></div>
+                  <div><label className={lblCls}>After x<sub>2</sub> (mm)</label><DecimalInput dataField={`le_x2_${idx}`} disabled={isReadOnly} value={rep.x2_after_mm} onChange={(v) => { markSectionDirty('soundness_le_chatelier'); const next = [...obs.le_chatelier_replicates]; next[idx] = { ...next[idx], x2_after_mm: v }; setObs((p) => ({ ...p, le_chatelier_replicates: next })); }} className={fieldCls(`le_x2_${idx}`)} /></div>
                   <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Expansion (mm)</label><input readOnly value={calc.le_chatelier_values_mm[idx] ?? '—'} className={calcCls} /></div>
                 </div>
               ))}
@@ -681,15 +682,15 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
               </div>
               <FractionFormula prefix="Expansion (%)" numerator={<>[(X<sub>1</sub> &minus; X<sub>2</sub>) &minus; (X<sub>3</sub> &minus; X<sub>4</sub>)] &times; 0.002 &times; 100</>} denominator="250" />
               <div className="grid grid-cols-2 gap-2">
-                <div><label className={lblCls}>Sample Wt (g)</label><input type="number" step="1" data-field="auto_wt" disabled={isReadOnly} value={toInputVal(obs.autoclave_sample_wt_g)} onChange={(e) => { markSectionDirty('soundness_autoclave'); setObs((p) => ({ ...p, autoclave_sample_wt_g: numOrNull(e.target.value) })); }} className={fieldCls('auto_wt')} /></div>
+                <div><label className={lblCls}>Sample Wt (g)</label><WeightInput dataField="auto_wt" disabled={isReadOnly} value={obs.autoclave_sample_wt_g} onChange={(v) => { markSectionDirty('soundness_autoclave'); setObs((p) => ({ ...p, autoclave_sample_wt_g: v })); }} className={fieldCls('auto_wt')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Water Req. (ml)</label><input readOnly value={calc.autoclave_water_required_ml ?? '—'} className={calcCls} /></div>
               </div>
               {obs.autoclave_replicates.map((rep, idx) => (
                 <div key={idx} className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  <div><label className={lblCls}>Ref Before X<sub>1</sub></label><input type="number" step="0.001" data-field={`auto_x1_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x1_ref_before)} onChange={(e) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x1_ref_before: numOrNull(e.target.value) }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x1_${idx}`)} /></div>
-                  <div><label className={lblCls}>Spec Before X<sub>2</sub></label><input type="number" step="0.001" data-field={`auto_x2_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x2_spec_before)} onChange={(e) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x2_spec_before: numOrNull(e.target.value) }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x2_${idx}`)} /></div>
-                  <div><label className={lblCls}>Ref After X<sub>3</sub></label><input type="number" step="0.001" data-field={`auto_x3_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x3_ref_after)} onChange={(e) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x3_ref_after: numOrNull(e.target.value) }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x3_${idx}`)} /></div>
-                  <div><label className={lblCls}>Spec After X<sub>4</sub></label><input type="number" step="0.001" data-field={`auto_x4_${idx}`} disabled={isReadOnly} value={toInputVal(rep.x4_spec_after)} onChange={(e) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x4_spec_after: numOrNull(e.target.value) }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x4_${idx}`)} /></div>
+                  <div><label className={lblCls}>Ref Before X<sub>1</sub></label><DecimalInput dataField={`auto_x1_${idx}`} disabled={isReadOnly} value={rep.x1_ref_before} onChange={(v) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x1_ref_before: v }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x1_${idx}`)} /></div>
+                  <div><label className={lblCls}>Spec Before X<sub>2</sub></label><DecimalInput dataField={`auto_x2_${idx}`} disabled={isReadOnly} value={rep.x2_spec_before} onChange={(v) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x2_spec_before: v }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x2_${idx}`)} /></div>
+                  <div><label className={lblCls}>Ref After X<sub>3</sub></label><DecimalInput dataField={`auto_x3_${idx}`} disabled={isReadOnly} value={rep.x3_ref_after} onChange={(v) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x3_ref_after: v }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x3_${idx}`)} /></div>
+                  <div><label className={lblCls}>Spec After X<sub>4</sub></label><DecimalInput dataField={`auto_x4_${idx}`} disabled={isReadOnly} value={rep.x4_spec_after} onChange={(v) => { markSectionDirty('soundness_autoclave'); const next = [...obs.autoclave_replicates]; next[idx] = { ...next[idx], x4_spec_after: v }; setObs((p) => ({ ...p, autoclave_replicates: next })); }} className={fieldCls(`auto_x4_${idx}`)} /></div>
                   <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Expansion (%)</label><input readOnly value={calc.autoclave_values_pct[idx] ?? '—'} className={calcCls} /></div>
                 </div>
               ))}
@@ -714,14 +715,14 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
             onKeyDown={(e) => handleEnterKey(e, 'cs_prep', 'Specimen Preparation', () => ({ valid: true }), () => [])}
             className="grid grid-cols-2 sm:grid-cols-6 gap-2.5"
           >
-            <div><label className={lblCls}>Sand Wt (g)</label><input type="number" step="0.1" data-field="cs_sand_wt" disabled={isReadOnly} value={toInputVal(obs.cs_sand_wt_g)} onChange={(e) => setObs((p) => ({ ...p, cs_sand_wt_g: numOrNull(e.target.value) }))} className={fieldCls('cs_sand_wt')} /></div>
-            <div><label className={lblCls}>Cement Wt (g)</label><input type="number" step="0.1" data-field="cs_cement_wt" disabled={isReadOnly} value={toInputVal(obs.cs_cement_wt_g)} onChange={(e) => setObs((p) => ({ ...p, cs_cement_wt_g: numOrNull(e.target.value) }))} className={fieldCls('cs_cement_wt')} /></div>
+            <div><label className={lblCls}>Sand Wt (g)</label><WeightInput dataField="cs_sand_wt" disabled={isReadOnly} value={obs.cs_sand_wt_g} onChange={(v) => setObs((p) => ({ ...p, cs_sand_wt_g: v }))} className={fieldCls('cs_sand_wt')} /></div>
+            <div><label className={lblCls}>Cement Wt (g)</label><WeightInput dataField="cs_cement_wt" disabled={isReadOnly} value={obs.cs_cement_wt_g} onChange={(v) => setObs((p) => ({ ...p, cs_cement_wt_g: v }))} className={fieldCls('cs_cement_wt')} /></div>
             <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Water Req. (ml)</label><input readOnly value={calc.cs_water_required_ml ?? '—'} className={calcCls} /></div>
             <div>
               <label className={lblCls}>Cube Dim (mm)</label>
               <div className="flex gap-1">
-                <input type="number" step="0.1" data-field="cs_len" disabled={isReadOnly} value={toInputVal(obs.cs_cube_length_mm)} onChange={(e) => setObs((p) => ({ ...p, cs_cube_length_mm: numOrNull(e.target.value) }))} className={fieldCls('cs_len')} />
-                <input type="number" step="0.1" data-field="cs_wid" disabled={isReadOnly} value={toInputVal(obs.cs_cube_width_mm)} onChange={(e) => setObs((p) => ({ ...p, cs_cube_width_mm: numOrNull(e.target.value) }))} className={fieldCls('cs_wid')} />
+                <DecimalInput dataField="cs_len" disabled={isReadOnly} value={obs.cs_cube_length_mm} onChange={(v) => setObs((p) => ({ ...p, cs_cube_length_mm: v }))} className={fieldCls('cs_len')} />
+                <DecimalInput dataField="cs_wid" disabled={isReadOnly} value={obs.cs_cube_width_mm} onChange={(v) => setObs((p) => ({ ...p, cs_cube_width_mm: v }))} className={fieldCls('cs_wid')} />
               </div>
             </div>
             <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Area (mm<sup>2</sup>)</label><input readOnly value={calc.cs_cube_area_mm2 ?? '—'} className={calcCls} /></div>
@@ -800,16 +801,14 @@ export const MechanicalBenchForm: React.FC<MechanicalBenchFormProps> = ({
                       {[0, 1, 2].map((cubeIdx) => (
                         <td key={cubeIdx} className="py-1.5 px-2">
                           <div className="flex items-center gap-1">
-                            <input
-                              type="number"
-                              step="0.1"
-                              data-field={`${age.key}_cube_${cubeIdx}`}
+                            <DecimalInput
+                              dataField={`${age.key}_cube_${cubeIdx}`}
                               disabled={isReadOnly}
-                              value={toInputVal(loads[cubeIdx])}
-                              onChange={(e) => {
+                              value={loads[cubeIdx]}
+                              onChange={(v) => {
                                 markSectionDirty(age.key);
                                 const next = [...loads] as [number | null, number | null, number | null];
-                                next[cubeIdx] = numOrNull(e.target.value);
+                                next[cubeIdx] = v;
                                 setObs((p) => ({ ...p, [age.loadsField]: next }));
                               }}
                               className={`${fieldCls(`${age.key}_cube_${cubeIdx}`)} !w-20`}

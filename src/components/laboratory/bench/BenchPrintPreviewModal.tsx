@@ -11,6 +11,7 @@ import {
 } from '@/lib/laboratory/benchDataEngine';
 import { DEFAULT_CHITTORTECH_LAB_ADDRESS } from '@/lib/laboratory/serviceRequestConstants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
+import { formatWeight4 } from './WeightInput';
 
 interface BenchPrintPreviewModalProps {
   open: boolean;
@@ -276,7 +277,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Loss on Ignition (LOI)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt: {observations.loi_sample_wt ?? '—'} g | W₁: {observations.loi_w1 ?? '—'} g | W₂: {observations.loi_w2 ?? '—'} g | W₃: {observations.loi_w3 ?? '—'} g
+                    Wt: {formatWeight4(observations.loi_sample_wt)} g | W₁: {formatWeight4(observations.loi_w1)} g | W₂: {formatWeight4(observations.loi_w2)} g | W₃: {formatWeight4(observations.loi_w3)} g
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">((W₂ &minus; W₃) &times; 100) / (W₂ &minus; W₁)</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.loi !== null ? `${chemCalc.loi.toFixed(2)} %` : '—'}</td>
@@ -286,7 +287,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Insoluble Residue (IR)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Sample Wt: {observations.ir_so3_sample_wt ?? '—'} g | W₁: {observations.ir_w1 ?? '—'} g | W₂: {observations.ir_w2 ?? '—'} g
+                    Sample Wt: {formatWeight4(observations.ir_so3_sample_wt)} g | W₁: {formatWeight4(observations.ir_w1)} g | W₂: {formatWeight4(observations.ir_w2)} g
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">((W₂ &minus; W₁) &times; 100) / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.ir !== null ? `${chemCalc.ir.toFixed(2)} %` : '—'}</td>
@@ -296,7 +297,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Sulphur Trioxide (SO₃)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Sample Wt: {observations.ir_so3_sample_wt ?? '—'} g | W₁: {observations.so3_w1 ?? '—'} g | W₂: {observations.so3_w2 ?? '—'} g
+                    Sample Wt: {formatWeight4(observations.ir_so3_sample_wt)} g | W₁: {formatWeight4(observations.so3_w1)} g | W₂: {formatWeight4(observations.so3_w2)} g
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">((W₂ &minus; W₁) &times; 34.3) / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.so3 !== null ? `${chemCalc.so3.toFixed(2)} %` : '—'}</td>
@@ -306,7 +307,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Chloride (Cl⁻)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt: {observations.cl_sample_wt ?? '—'} g | V₁: {observations.cl_v1_agno3 ?? '—'} ml (N₁={observations.cl_n1_agno3 ?? '—'}) | V₂: {observations.cl_v2_nh4scn ?? '—'} ml (N₂={observations.cl_n2_nh4scn ?? '—'})
+                    Wt: {formatWeight4(observations.cl_sample_wt)} g | V₁: {observations.cl_v1_agno3 ?? '—'} ml (N₁={observations.cl_n1_agno3 ?? '—'}) | V₂: {observations.cl_v2_nh4scn ?? '—'} ml (N₂={observations.cl_n2_nh4scn ?? '—'})
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">[((V₁&times;N₁)&minus;(V₂&times;N₂)) &times; 3.546] / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.chloride !== null ? `${chemCalc.chloride.toFixed(4)} %` : '—'}</td>
@@ -316,7 +317,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Silicon Dioxide (SiO₂)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt: {observations.main_sample_wt ?? '—'} g | No-HF: {chemCalc.sio2_without_hf ?? '—'}% (W₁={observations.sio2_no_hf_w1 ?? '—'}, W₂={observations.sio2_no_hf_w2 ?? '—'}) | With-HF: {chemCalc.sio2_with_hf ?? '—'}% (W₁={observations.sio2_with_hf_w1 ?? '—'}, W₂={observations.sio2_with_hf_w2 ?? '—'})
+                    Wt: {formatWeight4(observations.main_sample_wt)} g | No-HF: {chemCalc.sio2_without_hf ?? '—'}% (W₁={formatWeight4(observations.sio2_no_hf_w1)}, W₂={formatWeight4(observations.sio2_no_hf_w2)}) | With-HF: {chemCalc.sio2_with_hf ?? '—'}% (W₁={formatWeight4(observations.sio2_with_hf_w1)}, W₂={formatWeight4(observations.sio2_with_hf_w2)})
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">((W₂ &minus; W₁) &times; 100) / Wt ({observations.sio2_convention || 'with_hf'})</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.sio2 !== null ? `${chemCalc.sio2.toFixed(2)} %` : '—'}</td>
@@ -326,7 +327,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Ferric Oxide (Fe₂O₃)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt: {observations.main_sample_wt ?? '—'} g | B.R.: {observations.fe_br ?? '—'} ml | M: {observations.fe_edta_molarity ?? '—'} | D: {chemCalc.fe_dilution_factor ?? '—'}
+                    Wt: {formatWeight4(observations.main_sample_wt)} g | B.R.: {observations.fe_br ?? '—'} ml | M: {observations.fe_edta_molarity ?? '—'} | D: {chemCalc.fe_dilution_factor ?? '—'}
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">(B.R. &times; 0.07985 &times; M &times; 100 &times; D) / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.fe2o3 !== null ? `${chemCalc.fe2o3.toFixed(2)} %` : '—'}</td>
@@ -346,7 +347,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Calcium Oxide (CaO)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt: {observations.main_sample_wt ?? '—'} g | B.R.: {observations.cao_br ?? '—'} ml | M: {observations.cao_edta_molarity ?? '—'} | D: {chemCalc.cao_dilution_factor ?? '—'}
+                    Wt: {formatWeight4(observations.main_sample_wt)} g | B.R.: {observations.cao_br ?? '—'} ml | M: {observations.cao_edta_molarity ?? '—'} | D: {chemCalc.cao_dilution_factor ?? '—'}
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">(B.R. &times; 0.05608 &times; M &times; 100 &times; D) / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.cao !== null ? `${chemCalc.cao.toFixed(2)} %` : '—'}</td>
@@ -356,7 +357,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Magnesium Oxide (MgO)</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
-                    Wt{!isOpc ? ' (After LOI)' : ''}: {(isOpc ? observations.main_sample_wt : observations.ppc_mgo_sample_wt_after_loi) ?? '—'} g | MgO B.R.: {observations.mgo_br ?? '—'} ml | CaO B.R.: {observations.cao_br ?? '—'} ml | M: {observations.mgo_edta_molarity ?? '—'} | D: {chemCalc.mgo_dilution_factor ?? '—'}
+                    Wt{!isOpc ? ' (After LOI)' : ''}: {formatWeight4(isOpc ? observations.main_sample_wt : observations.ppc_mgo_sample_wt_after_loi)} g | MgO B.R.: {observations.mgo_br ?? '—'} ml | CaO B.R.: {observations.cao_br ?? '—'} ml | M: {observations.mgo_edta_molarity ?? '—'} | D: {chemCalc.mgo_dilution_factor ?? '—'}
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">((B.R.MgO &minus; B.R.CaO) &times; 0.04032 &times; M &times; 100 &times; D) / Wt</td>
                   <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">{chemCalc.mgo !== null ? `${chemCalc.mgo.toFixed(2)} %` : '—'}</td>
@@ -383,7 +384,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Normal Consistency</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono">
                     {(observations.consistency_replicates || []).map((r: any, i: number) =>
-                      `#${i + 1}: Wt=${r.sample_wt_g ?? '—'}g, Water=${r.water_taken_ml ?? '—'}ml, Pen=${r.plunger_penetration_mm ?? '—'}mm (${mechCalc.consistency_values[i] ?? '—'}%)`
+                      `#${i + 1}: Wt=${formatWeight4(r.sample_wt_g)}g, Water=${r.water_taken_ml ?? '—'}ml, Pen=${r.plunger_penetration_mm ?? '—'}mm (${mechCalc.consistency_values[i] ?? '—'}%)`
                     ).join(' | ')}
                   </td>
                   <td className="border border-slate-300 px-2 py-1.5">(Water &times; 100) / Sample Wt</td>
@@ -445,7 +446,7 @@ export const BenchPrintPreviewModal: React.FC<BenchPrintPreviewModalProps> = ({
                 <tr className="ct-print-avoid-break">
                   <td className="border border-slate-300 px-2 py-1.5 font-semibold">Compressive Strength</td>
                   <td className="border border-slate-300 px-2 py-1.5 font-mono space-y-0.5">
-                    <div>Sand: {observations.cs_sand_wt_g ?? '—'}g, Cement: {observations.cs_cement_wt_g ?? '—'}g, Water: {mechCalc.cs_water_required_ml ?? '—'}ml, Area: {mechCalc.cs_cube_area_mm2 ?? '—'} mm²</div>
+                    <div>Sand: {formatWeight4(observations.cs_sand_wt_g)}g, Cement: {formatWeight4(observations.cs_cement_wt_g)}g, Water: {mechCalc.cs_water_required_ml ?? '—'}ml, Area: {mechCalc.cs_cube_area_mm2 ?? '—'} mm²</div>
                     {reqSet.has('cs_72h') && <div>3D (72±1h): Loads=[{(observations.cs_3d_loads_kn || []).join(', ')}] kN → [{mechCalc.cs_3d_strengths_mpa.join(', ')}] MPa (Avg: {mechCalc.cs_3d_avg_mpa ?? '—'} MPa)</div>}
                     {reqSet.has('cs_168h') && <div>7D (168±2h): Loads=[{(observations.cs_7d_loads_kn || []).join(', ')}] kN → [{mechCalc.cs_7d_strengths_mpa.join(', ')}] MPa (Avg: {mechCalc.cs_7d_avg_mpa ?? '—'} MPa)</div>}
                     {reqSet.has('cs_672h') && <div>28D (672±4h): Loads=[{(observations.cs_28d_loads_kn || []).join(', ')}] kN → [{mechCalc.cs_28d_strengths_mpa.join(', ')}] MPa (Avg: {mechCalc.cs_28d_avg_mpa ?? '—'} MPa)</div>}

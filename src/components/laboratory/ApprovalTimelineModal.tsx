@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   CheckCircle2,
@@ -97,10 +97,12 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   onEditReturnedOrDraft,
 }) => {
   const { showSuccess, showError } = useConfirmationModal();
+  const [liveRecord, setLiveRecord] = useState<LaboratoryRecord>(record);
   const [events, setEvents] = useState<ApprovalEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [remarks, setRemarks] = useState('');
   const [processingAction, setProcessingAction] = useState<ApprovalAction | null>(null);
+  const inFlightRef = useRef(false);
   const [expandedSnapshotId, setExpandedSnapshotId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{
     action: ApprovalAction;
@@ -110,9 +112,13 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
     isReturn: boolean;
   } | null>(null);
 
-  const statusMeta = getWorkflowStatusMeta(record);
-  const wfStatus = normalizeWorkflowStatus(record);
-  const revision = Number(record.revision_number ?? 1);
+  useEffect(() => {
+    setLiveRecord(record);
+  }, [record]);
+
+  const statusMeta = getWorkflowStatusMeta(liveRecord);
+  const wfStatus = normalizeWorkflowStatus(liveRecord);
+  const revision = Number(liveRecord.revision_number ?? 1);
 
   const bogue = calculateBoguePhases({
     lime: record.lime,
@@ -131,10 +137,13 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
     const loadDetails = async () => {
       setLoadingEvents(true);
       try {
-        const res = await fetch(`/api/approvals?recordId=${encodeURIComponent(record.id)}`);
+        const res = await fetch(`/api/approvals?recordId=${encodeURIComponent(record.id)}`, {
+          cache: 'no-store',
+        });
         const data = await res.json();
-        if (active && res.ok && Array.isArray(data.events)) {
-          setEvents(data.events);
+        if (active && res.ok) {
+          if (data.record) setLiveRecord(data.record);
+          if (Array.isArray(data.events)) setEvents(data.events);
         }
       } catch (err) {
         console.warn('Could not load approval timeline:', err);
@@ -196,11 +205,12 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   };
 
   const executeTransition = async () => {
-    if (!pendingConfirm) return;
+    if (!pendingConfirm || inFlightRef.current) return;
+    inFlightRef.current = true;
     const { action, successMsg } = pendingConfirm;
     setProcessingAction(action);
     try {
-      const res = await fetch(`/api/approvals/${encodeURIComponent(record.id)}/transition`, {
+      const res = await fetch(`/api/approvals/${encodeURIComponent(liveRecord.id)}/transition`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -217,16 +227,25 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
           message: data.error || 'Unable to complete workflow transition.',
         });
         setPendingConfirm(null);
+        if (res.status === 409) {
+          broadcastWorkflowSync('approvals');
+          await Promise.resolve(onTransitionComplete());
+          onClose();
+        }
         return;
+      }
+      if (data.record) {
+        setLiveRecord(data.record);
       }
       setPendingConfirm(null);
       broadcastWorkflowSync('approvals');
+      broadcastWorkflowSync('requests');
       showSuccess({
         type: 'update',
         title: 'Workflow Updated',
         message: successMsg,
       });
-      onTransitionComplete();
+      await Promise.resolve(onTransitionComplete());
       onClose();
     } catch (err: any) {
       showError({
@@ -234,29 +253,32 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
         message: err?.message || 'Failed to communicate with approval server.',
       });
     } finally {
+      inFlightRef.current = false;
       setProcessingAction(null);
     }
   };
 
   const canTesterEdit =
     userRole === 'tester' &&
-    record.user_id === userId &&
+    liveRecord.user_id === userId &&
     (wfStatus === 'draft' || wfStatus === 'returned_for_correction') &&
-    !record.is_locked;
+    !liveRecord.is_locked;
 
   const canTesterSubmitDraft =
-    userRole === 'tester' && record.user_id === userId && wfStatus === 'draft';
+    userRole === 'tester' && liveRecord.user_id === userId && wfStatus === 'draft';
 
   const canTechReview =
     userRole === 'technical_manager' &&
     wfStatus === 'pending_technical_review' &&
-    record.user_id !== userId;
+    liveRecord.user_id !== userId &&
+    liveRecord.tech_approved_revision !== revision;
 
   const canQaApprove =
     userRole === 'qa_manager' &&
     wfStatus === 'pending_qa_approval' &&
-    record.user_id !== userId &&
-    record.tech_reviewed_by_id !== userId;
+    liveRecord.user_id !== userId &&
+    liveRecord.tech_reviewed_by_id !== userId &&
+    liveRecord.qa_approved_revision !== revision;
 
   const canQaReturn =
     userRole === 'qa_manager' && wfStatus === 'pending_qa_approval';

@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { noStoreJson } from '@/lib/auth/adminGuard';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
+import { countTesterPendingAssignments } from '@/lib/laboratory/benchDataEngine';
 import {
   CEMENT_PRODUCT_TYPES,
   computeBisWeekNumber,
@@ -61,18 +62,19 @@ export async function GET(request: Request) {
 
       if (auth.role === 'tester') {
         const uid = auth.session.sub;
-        const { count, error: cntErr } = await supabase
+        const { data: testerSamples, error: cntErr } = await supabase
           .from('laboratory_request_samples')
-          .select('id', { count: 'exact', head: true })
+          .select('id, product_type, chemical_tests, mechanical_tests, chemical_tester_id, mechanical_tester_id, assigned_tester_id, chemical_testing_status, mechanical_testing_status')
           .or(`chemical_tester_id.eq.${uid},mechanical_tester_id.eq.${uid},assigned_tester_id.eq.${uid}`);
         if (cntErr && cntErr.code === '42703') {
           const fallback = await supabase
             .from('laboratory_request_samples')
             .select('id', { count: 'exact', head: true })
-            .eq('assigned_tester_id', uid);
+            .eq('assigned_tester_id', uid)
+            .neq('allocation_status', 'completed');
           counts.my_assigned = fallback.count || 0;
         } else {
-          counts.my_assigned = count || 0;
+          counts.my_assigned = countTesterPendingAssignments(testerSamples || [], uid);
         }
       }
 
@@ -140,12 +142,7 @@ export async function GET(request: Request) {
       if (r.status in counts) counts[r.status as keyof typeof counts] += 1;
       if (auth.role === 'tester') {
         const uid = auth.session.sub;
-        counts.my_assigned += (r.samples || []).filter(
-          (s: any) =>
-            s.chemical_tester_id === uid ||
-            s.mechanical_tester_id === uid ||
-            s.assigned_tester_id === uid
-        ).length;
+        counts.my_assigned += countTesterPendingAssignments(r.samples || [], uid);
       }
     }
 

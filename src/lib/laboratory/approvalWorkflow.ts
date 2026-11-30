@@ -350,6 +350,14 @@ export function validateWorkflowTransition(
           error: 'Only records awaiting technical review can be technically approved.',
         };
       }
+      if (record.tech_approved_revision === currentRevision) {
+        return {
+          valid: false,
+          httpStatus: 409,
+          code: 'ALREADY_TECH_APPROVED',
+          error: 'This revision has already been technically approved.',
+        };
+      }
       return {
         valid: true,
         httpStatus: 200,
@@ -414,6 +422,14 @@ export function validateWorkflowTransition(
           httpStatus: 409,
           code: 'INVALID_TRANSITION',
           error: 'Mandatory technical review must be completed before QA final approval.',
+        };
+      }
+      if (record.qa_approved_revision === currentRevision) {
+        return {
+          valid: false,
+          httpStatus: 409,
+          code: 'ALREADY_QA_APPROVED',
+          error: 'This revision has already received final QA approval.',
         };
       }
       if (record.tech_approved_revision !== currentRevision) {

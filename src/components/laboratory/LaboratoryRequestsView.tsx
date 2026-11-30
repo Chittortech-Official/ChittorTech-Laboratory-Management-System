@@ -20,7 +20,11 @@ import {
   MECHANICAL_TEST_OPTIONS,
   SERVICE_REQUEST_STATUS_META,
 } from '@/lib/laboratory/serviceRequestConstants';
-import { getApplicableBenchForms } from '@/lib/laboratory/benchDataEngine';
+import {
+  countTesterPendingAssignments,
+  getApplicableBenchForms,
+  isCategoryStatusPending,
+} from '@/lib/laboratory/benchDataEngine';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { TestRequestForm } from './TestRequestForm';
@@ -134,6 +138,14 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       .map((s) => ({ request: req, sample: s }))
   );
 
+  const myAssignedPendingCount =
+    isTester && user?.id
+      ? countTesterPendingAssignments(
+          myAssignedSamples.map((x) => x.sample),
+          user.id
+        )
+      : 0;
+
   // Review queue for Technical Manager (Pending Review, Clarification Required, Approved awaiting allocation)
   const reviewQueue = requests.filter(
     (r) => r.status === 'pending_review' || r.status === 'clarification_required' || r.status === 'approved'
@@ -164,7 +176,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       id: 'my_assigned',
       label: 'My Assigned Work',
       icon: <Briefcase className="w-3.5 h-3.5" />,
-      badge: myAssignedSamples.length,
+      badge: myAssignedPendingCount,
       visible: isTester,
     },
   ];
@@ -434,13 +446,118 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                 const items = myAssignedSamples.filter(({ sample }) =>
                   getApplicableBenchForms(sample, uid).includes(sec.formType)
                 );
-                const newCount = items.filter(({ sample }) => {
-                  const st =
-                    sec.formType === 'mechanical'
-                      ? sample.mechanical_testing_status || 'pending'
-                      : sample.chemical_testing_status || 'pending';
-                  return st === 'pending';
-                }).length;
+                const getCatStatus = (sample: typeof items[number]['sample']) =>
+                  sec.formType === 'mechanical'
+                    ? sample.mechanical_testing_status || 'pending'
+                    : sample.chemical_testing_status || 'pending';
+                const pendingItems = items.filter(({ sample }) => isCategoryStatusPending(getCatStatus(sample)));
+                const submittedItems = items.filter(({ sample }) => !isCategoryStatusPending(getCatStatus(sample)));
+                const newCount = pendingItems.filter(({ sample }) => getCatStatus(sample) === 'pending').length;
+
+                const renderRows = (rowItems: typeof items) =>
+                  rowItems.map(({ request, sample }) => {
+                    const isMechSec = sec.formType === 'mechanical';
+                    const st = getCatStatus(sample);
+                    const paramList = isMechSec
+                      ? sample.mechanical_tests.map((k) => MECH_MAP[k] || k)
+                      : sample.chemical_tests.map((k) => CHEM_MAP[k] || k);
+
+                    const isNew = st === 'pending';
+                    const isReturned = st === 'returned';
+                    const isSubmittedOrDone =
+                      st === 'submitted' || st === 'tech_approved' || st === 'completed';
+
+                    const statusBadgeCls = isNew
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : isReturned
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : isSubmittedOrDone
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-blue-50 text-blue-800 border-blue-200';
+
+                    const actionLabel = isSubmittedOrDone
+                      ? 'View Results'
+                      : isReturned
+                      ? 'Correct & Resubmit'
+                      : st === 'draft' || st === 'in_progress'
+                      ? 'Continue Testing'
+                      : 'Enter Test Results';
+
+                    return (
+                      <tr
+                        key={`${sample.id}-${sec.formType}`}
+                        className="hover:bg-slate-50/70"
+                      >
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span>{request.request_number}</span>
+                            {isNew && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold uppercase">
+                                New
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-mono font-bold text-blue-800">
+                            {sample.sample_code_no || sample.sample_lab_id || 'Pending Code'}
+                          </div>
+                          <div className="font-semibold text-slate-900">{sample.product_type}</div>
+                          {sample.sample_description && (
+                            <div className="text-[11px] text-slate-500">{sample.sample_description}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-[300px] text-[11px] text-slate-700">
+                          {paramList.join(', ') || 'None'}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="font-semibold text-slate-800">
+                            {sample.allotted_by_name || sample.assigned_by_name || 'Technical Manager'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {sample.allotted_at
+                              ? formatDateDDMMYYYY(sample.allotted_at)
+                              : sample.assignment_date
+                              ? formatDateDDMMYYYY(sample.assignment_date)
+                              : '—'}
+                          </div>
+                          {sample.expected_completion_date && (
+                            <div className="text-[11px] text-blue-700 font-mono">
+                              Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadgeCls}`}
+                          >
+                            {st === 'pending' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
+                          </span>
+                          {(sample.allotment_remarks || sample.special_instructions) && (
+                            <div className="text-[11px] text-slate-600 mt-1">
+                              {sample.allotment_remarks || sample.special_instructions}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveBenchTarget({ sampleId: sample.id, formType: sec.formType })
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              isSubmittedOrDone
+                                ? 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
+                            }`}
+                          >
+                            <FlaskConical className="w-3.5 h-3.5" />
+                            {actionLabel}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  });
 
                 return (
                   <div
@@ -454,11 +571,16 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                           <div className="flex items-center gap-2">
                             <h3 className="text-sm font-bold text-slate-900">{sec.title}</h3>
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">
-                              {items.length}
+                              {pendingItems.length} Pending
                             </span>
                             {newCount > 0 && (
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
                                 {newCount} New
+                              </span>
+                            )}
+                            {submittedItems.length > 0 && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {submittedItems.length} Submitted
                               </span>
                             )}
                           </div>
@@ -467,9 +589,11 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                       </div>
                     </div>
 
-                    {items.length === 0 ? (
-                      <div className="px-4 py-5 text-xs text-slate-500">
-                        No {sec.title} samples currently assigned.
+                    {pendingItems.length === 0 ? (
+                      <div className="px-4 py-4 text-xs text-slate-500">
+                        {submittedItems.length > 0
+                          ? `All ${sec.title} assignments have been submitted.`
+                          : `No ${sec.title} samples currently pending.`}
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
@@ -485,113 +609,24 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {items.map(({ request, sample }) => {
-                              const isMechSec = sec.formType === 'mechanical';
-                              const st = isMechSec
-                                ? sample.mechanical_testing_status || 'pending'
-                                : sample.chemical_testing_status || 'pending';
-                              const paramList = isMechSec
-                                ? sample.mechanical_tests.map((k) => MECH_MAP[k] || k)
-                                : sample.chemical_tests.map((k) => CHEM_MAP[k] || k);
-
-                              const isNew = st === 'pending';
-                              const isReturned = st === 'returned';
-                              const isSubmittedOrDone =
-                                st === 'submitted' || st === 'tech_approved' || st === 'completed';
-
-                              const statusBadgeCls = isNew
-                                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                : isReturned
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : isSubmittedOrDone
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-blue-50 text-blue-800 border-blue-200';
-
-                              const actionLabel = isSubmittedOrDone
-                                ? 'View Results'
-                                : isReturned
-                                ? 'Correct & Resubmit'
-                                : st === 'draft' || st === 'in_progress'
-                                ? 'Continue Testing'
-                                : 'Enter Test Results';
-
-                              return (
-                                <tr
-                                  key={`${sample.id}-${sec.formType}`}
-                                  className="hover:bg-slate-50/70"
-                                >
-                                  <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                                    <div className="flex items-center gap-1.5">
-                                      <span>{request.request_number}</span>
-                                      {isNew && (
-                                        <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold uppercase">
-                                          New
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-4">
-                                    <div className="font-mono font-bold text-blue-800">
-                                      {sample.sample_code_no || sample.sample_lab_id || 'Pending Code'}
-                                    </div>
-                                    <div className="font-semibold text-slate-900">{sample.product_type}</div>
-                                    {sample.sample_description && (
-                                      <div className="text-[11px] text-slate-500">{sample.sample_description}</div>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-4 max-w-[300px] text-[11px] text-slate-700">
-                                    {paramList.join(', ') || 'None'}
-                                  </td>
-                                  <td className="py-3 px-4 whitespace-nowrap">
-                                    <div className="font-semibold text-slate-800">
-                                      {sample.allotted_by_name || sample.assigned_by_name || 'Technical Manager'}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500">
-                                      {sample.allotted_at
-                                        ? formatDateDDMMYYYY(sample.allotted_at)
-                                        : sample.assignment_date
-                                        ? formatDateDDMMYYYY(sample.assignment_date)
-                                        : '—'}
-                                    </div>
-                                    {sample.expected_completion_date && (
-                                      <div className="text-[11px] text-blue-700 font-mono">
-                                        Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-4">
-                                    <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadgeCls}`}
-                                    >
-                                      {st === 'pending' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
-                                    </span>
-                                    {(sample.allotment_remarks || sample.special_instructions) && (
-                                      <div className="text-[11px] text-slate-600 mt-1">
-                                        {sample.allotment_remarks || sample.special_instructions}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setActiveBenchTarget({ sampleId: sample.id, formType: sec.formType })
-                                      }
-                                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                                        isSubmittedOrDone
-                                          ? 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                                          : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
-                                      }`}
-                                    >
-                                      <FlaskConical className="w-3.5 h-3.5" />
-                                      {actionLabel}
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                            {renderRows(pendingItems)}
                           </tbody>
                         </table>
+                      </div>
+                    )}
+
+                    {submittedItems.length > 0 && (
+                      <div className="border-t border-slate-200 bg-slate-50/40">
+                        <div className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50/50 border-b border-slate-200">
+                          Submitted Results ({submittedItems.length})
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <tbody className="divide-y divide-slate-100">
+                              {renderRows(submittedItems)}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                   </div>

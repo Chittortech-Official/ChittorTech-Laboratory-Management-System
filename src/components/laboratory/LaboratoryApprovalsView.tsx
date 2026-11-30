@@ -309,7 +309,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
           userRole={userRole}
           userId={userId}
           onClose={() => setSelectedRecord(null)}
-          onTransitionComplete={loadApprovals}
+          onTransitionComplete={() => loadApprovals(true)}
         />
       )}
     </div>

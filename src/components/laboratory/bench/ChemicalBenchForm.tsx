@@ -17,6 +17,7 @@ import { useBenchKeyboardNav } from './useBenchKeyboardNav';
 import { readLocalDraftBackup, useBenchAutosave } from './useBenchAutosave';
 import { DraftSaveIndicator } from './DraftSaveIndicator';
 import { BenchPrintPreviewModal } from './BenchPrintPreviewModal';
+import { DecimalInput, WeightInput } from './WeightInput';
 
 interface ChemicalBenchFormProps {
   sampleId: string;
@@ -374,19 +375,19 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <div>
               <label className={lblCls}>Sample Wt (g)</label>
-              <input type="number" step="0.0001" data-field="loi_sample_wt" disabled={isReadOnly} value={toInputVal(obs.loi_sample_wt)} onChange={(e) => setNum('loi', 'loi_sample_wt', e.target.value)} className={fieldCls('loi_sample_wt')} />
+              <WeightInput dataField="loi_sample_wt" disabled={isReadOnly} value={obs.loi_sample_wt} onChange={(v) => { markSectionDirty('loi'); setObs((p) => ({ ...p, loi_sample_wt: v })); }} className={fieldCls('loi_sample_wt')} />
             </div>
             <div>
               <label className={lblCls}>W<sub>1</sub> Empty Crucible (g)</label>
-              <input type="number" step="0.0001" data-field="loi_w1" disabled={isReadOnly} value={toInputVal(obs.loi_w1)} onChange={(e) => setNum('loi', 'loi_w1', e.target.value)} className={fieldCls('loi_w1')} />
+              <WeightInput dataField="loi_w1" disabled={isReadOnly} value={obs.loi_w1} onChange={(v) => { markSectionDirty('loi'); setObs((p) => ({ ...p, loi_w1: v })); }} className={fieldCls('loi_w1')} />
             </div>
             <div>
               <label className={lblCls}>W<sub>2</sub> Crucible + Sample (g)</label>
-              <input type="number" step="0.0001" data-field="loi_w2" disabled={isReadOnly} value={toInputVal(obs.loi_w2)} onChange={(e) => setNum('loi', 'loi_w2', e.target.value)} className={fieldCls('loi_w2')} />
+              <WeightInput dataField="loi_w2" disabled={isReadOnly} value={obs.loi_w2} onChange={(v) => { markSectionDirty('loi'); setObs((p) => ({ ...p, loi_w2: v })); }} className={fieldCls('loi_w2')} />
             </div>
             <div>
               <label className={lblCls}>W<sub>3</sub> After Ignition (g)</label>
-              <input type="number" step="0.0001" data-field="loi_w3" disabled={isReadOnly} value={toInputVal(obs.loi_w3)} onChange={(e) => setNum('loi', 'loi_w3', e.target.value)} className={fieldCls('loi_w3')} />
+              <WeightInput dataField="loi_w3" disabled={isReadOnly} value={obs.loi_w3} onChange={(v) => { markSectionDirty('loi'); setObs((p) => ({ ...p, loi_w3: v })); }} className={fieldCls('loi_w3')} />
             </div>
             <div>
               <label className="block text-[12px] font-semibold text-sky-800 mb-0.5">LOI Result (%)</label>
@@ -420,7 +421,7 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
               className="lg:col-span-2"
             >
               <label className={lblCls}>Sample Wt (g)</label>
-              <input type="number" step="0.0001" data-field="ir_so3_sample_wt" disabled={isReadOnly} value={toInputVal(obs.ir_so3_sample_wt)} onChange={(e) => { markSectionDirty('ir'); markSectionDirty('so3'); setNum('ir_so3_wt', 'ir_so3_sample_wt', e.target.value); }} className={fieldCls('ir_so3_sample_wt')} />
+              <WeightInput dataField="ir_so3_sample_wt" disabled={isReadOnly} value={obs.ir_so3_sample_wt} onChange={(v) => { markSectionDirty('ir'); markSectionDirty('so3'); setObs((p) => ({ ...p, ir_so3_sample_wt: v })); }} className={fieldCls('ir_so3_sample_wt')} />
             </div>
 
             {reqSet.has('ir') && (
@@ -457,11 +458,11 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className={lblCls}>IR W<sub>1</sub> Cru. (g)</label>
-                    <input type="number" step="0.0001" data-field="ir_w1" disabled={isReadOnly} value={toInputVal(obs.ir_w1)} onChange={(e) => setNum('ir', 'ir_w1', e.target.value)} className={fieldCls('ir_w1')} />
+                    <WeightInput dataField="ir_w1" disabled={isReadOnly} value={obs.ir_w1} onChange={(v) => { markSectionDirty('ir'); setObs((p) => ({ ...p, ir_w1: v })); }} className={fieldCls('ir_w1')} />
                   </div>
                   <div>
                     <label className={lblCls}>IR W<sub>2</sub> Ign. (g)</label>
-                    <input type="number" step="0.0001" data-field="ir_w2" disabled={isReadOnly} value={toInputVal(obs.ir_w2)} onChange={(e) => setNum('ir', 'ir_w2', e.target.value)} className={fieldCls('ir_w2')} />
+                    <WeightInput dataField="ir_w2" disabled={isReadOnly} value={obs.ir_w2} onChange={(v) => { markSectionDirty('ir'); setObs((p) => ({ ...p, ir_w2: v })); }} className={fieldCls('ir_w2')} />
                   </div>
                   <div>
                     <label className="block text-[12px] font-semibold text-sky-800 mb-0.5">IR (%)</label>
@@ -505,11 +506,11 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className={lblCls}>SO<sub>3</sub> W<sub>1</sub> Cru. (g)</label>
-                    <input type="number" step="0.0001" data-field="so3_w1" disabled={isReadOnly} value={toInputVal(obs.so3_w1)} onChange={(e) => setNum('so3', 'so3_w1', e.target.value)} className={fieldCls('so3_w1')} />
+                    <WeightInput dataField="so3_w1" disabled={isReadOnly} value={obs.so3_w1} onChange={(v) => { markSectionDirty('so3'); setObs((p) => ({ ...p, so3_w1: v })); }} className={fieldCls('so3_w1')} />
                   </div>
                   <div>
                     <label className={lblCls}>SO<sub>3</sub> W<sub>2</sub> Ign. (g)</label>
-                    <input type="number" step="0.0001" data-field="so3_w2" disabled={isReadOnly} value={toInputVal(obs.so3_w2)} onChange={(e) => setNum('so3', 'so3_w2', e.target.value)} className={fieldCls('so3_w2')} />
+                    <WeightInput dataField="so3_w2" disabled={isReadOnly} value={obs.so3_w2} onChange={(v) => { markSectionDirty('so3'); setObs((p) => ({ ...p, so3_w2: v })); }} className={fieldCls('so3_w2')} />
                   </div>
                   <div>
                     <label className="block text-[12px] font-semibold text-sky-800 mb-0.5">SO<sub>3</sub> (%)</label>
@@ -566,23 +567,23 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
             <div>
               <label className={lblCls}>Sample Wt (g)</label>
-              <input type="number" step="0.0001" data-field="cl_sample_wt" disabled={isReadOnly} value={toInputVal(obs.cl_sample_wt)} onChange={(e) => setNum('chloride', 'cl_sample_wt', e.target.value)} className={fieldCls('cl_sample_wt')} />
+              <WeightInput dataField="cl_sample_wt" disabled={isReadOnly} value={obs.cl_sample_wt} onChange={(v) => { markSectionDirty('chloride'); setObs((p) => ({ ...p, cl_sample_wt: v })); }} className={fieldCls('cl_sample_wt')} />
             </div>
             <div>
               <label className={lblCls}>V<sub>1</sub> AgNO<sub>3</sub> (ml)</label>
-              <input type="number" step="0.01" data-field="cl_v1_agno3" disabled={isReadOnly} value={toInputVal(obs.cl_v1_agno3)} onChange={(e) => setNum('chloride', 'cl_v1_agno3', e.target.value)} className={fieldCls('cl_v1_agno3')} />
+              <DecimalInput dataField="cl_v1_agno3" disabled={isReadOnly} value={obs.cl_v1_agno3} onChange={(v) => { markSectionDirty('chloride'); setObs((p) => ({ ...p, cl_v1_agno3: v })); }} className={fieldCls('cl_v1_agno3')} />
             </div>
             <div>
               <label className={lblCls}>N<sub>1</sub> AgNO<sub>3</sub> (N)</label>
-              <input type="number" step="0.0001" data-field="cl_n1_agno3" disabled={isReadOnly} value={toInputVal(obs.cl_n1_agno3)} onChange={(e) => setNum('chloride', 'cl_n1_agno3', e.target.value)} className={fieldCls('cl_n1_agno3')} />
+              <DecimalInput dataField="cl_n1_agno3" disabled={isReadOnly} value={obs.cl_n1_agno3} onChange={(v) => { markSectionDirty('chloride'); setObs((p) => ({ ...p, cl_n1_agno3: v })); }} className={fieldCls('cl_n1_agno3')} />
             </div>
             <div>
               <label className={lblCls}>V<sub>2</sub> NH<sub>4</sub>SCN B.R. (ml)</label>
-              <input type="number" step="0.01" data-field="cl_v2_nh4scn" disabled={isReadOnly} value={toInputVal(obs.cl_v2_nh4scn)} onChange={(e) => setNum('chloride', 'cl_v2_nh4scn', e.target.value)} className={fieldCls('cl_v2_nh4scn')} />
+              <DecimalInput dataField="cl_v2_nh4scn" disabled={isReadOnly} value={obs.cl_v2_nh4scn} onChange={(v) => { markSectionDirty('chloride'); setObs((p) => ({ ...p, cl_v2_nh4scn: v })); }} className={fieldCls('cl_v2_nh4scn')} />
             </div>
             <div>
               <label className={lblCls}>N<sub>2</sub> NH<sub>4</sub>SCN (N)</label>
-              <input type="number" step="0.0001" data-field="cl_n2_nh4scn" disabled={isReadOnly} value={toInputVal(obs.cl_n2_nh4scn)} onChange={(e) => setNum('chloride', 'cl_n2_nh4scn', e.target.value)} className={fieldCls('cl_n2_nh4scn')} />
+              <DecimalInput dataField="cl_n2_nh4scn" disabled={isReadOnly} value={obs.cl_n2_nh4scn} onChange={(v) => { markSectionDirty('chloride'); setObs((p) => ({ ...p, cl_n2_nh4scn: v })); }} className={fieldCls('cl_n2_nh4scn')} />
             </div>
             <div>
               <label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Cl<sup>&minus;</sup> Result (%)</label>
@@ -609,19 +610,17 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
               <label className="text-[12px] font-medium text-slate-600">
                 Main Sample Wt (g) <span className="text-rose-500">*</span>
               </label>
-              <input
-                type="number"
-                step="0.0001"
-                data-field="main_sample_wt"
+              <WeightInput
+                dataField="main_sample_wt"
                 disabled={isReadOnly}
-                value={toInputVal(obs.main_sample_wt)}
-                onChange={(e) => {
+                value={obs.main_sample_wt}
+                onChange={(v) => {
                   markSectionDirty('sio2');
                   markSectionDirty('fe2o3');
                   markSectionDirty('al2o3');
                   markSectionDirty('cao');
                   markSectionDirty('mgo');
-                  setNum('main_wt', 'main_sample_wt', e.target.value);
+                  setObs((p) => ({ ...p, main_sample_wt: v }));
                 }}
                 className={`${fieldCls('main_sample_wt')} !w-32`}
               />
@@ -670,11 +669,11 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-                <div><label className={lblCls}>No-HF W<sub>1</sub> (g)</label><input type="number" step="0.0001" data-field="sio2_no_hf_w1" disabled={isReadOnly} value={toInputVal(obs.sio2_no_hf_w1)} onChange={(e) => setNum('sio2', 'sio2_no_hf_w1', e.target.value)} className={fieldCls('sio2_no_hf_w1')} /></div>
-                <div><label className={lblCls}>No-HF W<sub>2</sub> (g)</label><input type="number" step="0.0001" data-field="sio2_no_hf_w2" disabled={isReadOnly} value={toInputVal(obs.sio2_no_hf_w2)} onChange={(e) => setNum('sio2', 'sio2_no_hf_w2', e.target.value)} className={fieldCls('sio2_no_hf_w2')} /></div>
+                <div><label className={lblCls}>No-HF W<sub>1</sub> (g)</label><WeightInput dataField="sio2_no_hf_w1" disabled={isReadOnly} value={obs.sio2_no_hf_w1} onChange={(v) => { markSectionDirty('sio2'); setObs((p) => ({ ...p, sio2_no_hf_w1: v })); }} className={fieldCls('sio2_no_hf_w1')} /></div>
+                <div><label className={lblCls}>No-HF W<sub>2</sub> (g)</label><WeightInput dataField="sio2_no_hf_w2" disabled={isReadOnly} value={obs.sio2_no_hf_w2} onChange={(v) => { markSectionDirty('sio2'); setObs((p) => ({ ...p, sio2_no_hf_w2: v })); }} className={fieldCls('sio2_no_hf_w2')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">No-HF (%)</label><input readOnly value={calc.sio2_without_hf !== null ? calc.sio2_without_hf.toFixed(2) : '—'} className={calcCls} /></div>
-                <div><label className={lblCls}>With-HF W<sub>1</sub> (g)</label><input type="number" step="0.0001" data-field="sio2_with_hf_w1" disabled={isReadOnly} value={toInputVal(obs.sio2_with_hf_w1)} onChange={(e) => setNum('sio2', 'sio2_with_hf_w1', e.target.value)} className={fieldCls('sio2_with_hf_w1')} /></div>
-                <div><label className={lblCls}>With-HF W<sub>2</sub> (g)</label><input type="number" step="0.0001" data-field="sio2_with_hf_w2" disabled={isReadOnly} value={toInputVal(obs.sio2_with_hf_w2)} onChange={(e) => setNum('sio2', 'sio2_with_hf_w2', e.target.value)} className={fieldCls('sio2_with_hf_w2')} /></div>
+                <div><label className={lblCls}>With-HF W<sub>1</sub> (g)</label><WeightInput dataField="sio2_with_hf_w1" disabled={isReadOnly} value={obs.sio2_with_hf_w1} onChange={(v) => { markSectionDirty('sio2'); setObs((p) => ({ ...p, sio2_with_hf_w1: v })); }} className={fieldCls('sio2_with_hf_w1')} /></div>
+                <div><label className={lblCls}>With-HF W<sub>2</sub> (g)</label><WeightInput dataField="sio2_with_hf_w2" disabled={isReadOnly} value={obs.sio2_with_hf_w2} onChange={(v) => { markSectionDirty('sio2'); setObs((p) => ({ ...p, sio2_with_hf_w2: v })); }} className={fieldCls('sio2_with_hf_w2')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">With-HF (%)</label><input readOnly value={calc.sio2_with_hf !== null ? calc.sio2_with_hf.toFixed(2) : '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">HF Diff (%)</label><input readOnly value={calc.sio2_hf_difference !== null ? calc.sio2_hf_difference.toFixed(2) : '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Reported SiO<sub>2</sub> (%)</label><input readOnly value={calc.sio2 !== null ? calc.sio2.toFixed(2) : '—'} className={calcCls} /></div>
@@ -714,10 +713,10 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <FractionFormula prefix={<>Fe<sub>2</sub>O<sub>3</sub> (%)</>} numerator={<>B.R. &times; 0.07985 &times; M<sub>EDTA</sub> &times; 100 &times; D</>} denominator="Sample Wt" />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                <div><label className={lblCls}>Fe<sub>2</sub>O<sub>3</sub> B.R. (ml)</label><input type="number" step="0.01" data-field="fe_br" disabled={isReadOnly} value={toInputVal(obs.fe_br)} onChange={(e) => setNum('fe2o3', 'fe_br', e.target.value)} className={fieldCls('fe_br')} /></div>
-                <div><label className={lblCls}>EDTA Molarity (M)</label><input type="number" step="0.0001" data-field="fe_edta_molarity" disabled={isReadOnly} value={toInputVal(obs.fe_edta_molarity)} onChange={(e) => setNum('fe2o3', 'fe_edta_molarity', e.target.value)} className={fieldCls('fe_edta_molarity')} /></div>
-                <div><label className={lblCls}>Stock Vol (ml)</label><input type="number" step="1" data-field="fe_stock_vol" disabled={isReadOnly} value={toInputVal(obs.fe_stock_vol)} onChange={(e) => setNum('fe2o3', 'fe_stock_vol', e.target.value)} className={fieldCls('fe_stock_vol')} /></div>
-                <div><label className={lblCls}>Aliquot Vol (ml)</label><input type="number" step="1" data-field="fe_aliquot_vol" disabled={isReadOnly} value={toInputVal(obs.fe_aliquot_vol)} onChange={(e) => setNum('fe2o3', 'fe_aliquot_vol', e.target.value)} className={fieldCls('fe_aliquot_vol')} /></div>
+                <div><label className={lblCls}>Fe<sub>2</sub>O<sub>3</sub> B.R. (ml)</label><DecimalInput dataField="fe_br" disabled={isReadOnly} value={obs.fe_br} onChange={(v) => { markSectionDirty('fe2o3'); setObs((p) => ({ ...p, fe_br: v })); }} className={fieldCls('fe_br')} /></div>
+                <div><label className={lblCls}>EDTA Molarity (M)</label><DecimalInput dataField="fe_edta_molarity" disabled={isReadOnly} value={obs.fe_edta_molarity} onChange={(v) => { markSectionDirty('fe2o3'); setObs((p) => ({ ...p, fe_edta_molarity: v })); }} className={fieldCls('fe_edta_molarity')} /></div>
+                <div><label className={lblCls}>Stock Vol (ml)</label><DecimalInput dataField="fe_stock_vol" disabled={isReadOnly} value={obs.fe_stock_vol} onChange={(v) => { markSectionDirty('fe2o3'); setObs((p) => ({ ...p, fe_stock_vol: v })); }} className={fieldCls('fe_stock_vol')} /></div>
+                <div><label className={lblCls}>Aliquot Vol (ml)</label><DecimalInput dataField="fe_aliquot_vol" disabled={isReadOnly} value={obs.fe_aliquot_vol} onChange={(v) => { markSectionDirty('fe2o3'); setObs((p) => ({ ...p, fe_aliquot_vol: v })); }} className={fieldCls('fe_aliquot_vol')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Dilution (D)</label><input readOnly value={calc.fe_dilution_factor ?? '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Fe<sub>2</sub>O<sub>3</sub> (%)</label><input readOnly value={calc.fe2o3 !== null ? calc.fe2o3.toFixed(2) : '—'} className={calcCls} /></div>
               </div>
@@ -761,14 +760,14 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <FractionFormula prefix={<>Al<sub>2</sub>O<sub>3</sub> (%)</>} numerator={<>B.R. &times; 0.05098 &times; M<sub>EDTA</sub> &times; 100 &times; D</>} denominator="Sample Wt" />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                <div><label className={lblCls}>EDTA Iron (ml)</label><input type="number" step="0.01" data-field="al_edta_iron" disabled={isReadOnly} value={toInputVal(obs.al_edta_iron)} onChange={(e) => setNum('al2o3', 'al_edta_iron', e.target.value)} className={fieldCls('al_edta_iron')} /></div>
-                <div><label className={lblCls}>Excess EDTA (ml)</label><input type="number" step="0.01" data-field="al_excess_edta" disabled={isReadOnly} value={toInputVal(obs.al_excess_edta)} onChange={(e) => setNum('al2o3', 'al_excess_edta', e.target.value)} className={fieldCls('al_excess_edta')} /></div>
-                <div><label className={lblCls}>Back EDTA (ml)</label><input type="number" step="0.01" data-field="al_back_edta" disabled={isReadOnly} value={toInputVal(obs.al_back_edta)} onChange={(e) => setNum('al2o3', 'al_back_edta', e.target.value)} className={fieldCls('al_back_edta')} /></div>
-                <div><label className={lblCls}>Tot BiNO<sub>3</sub> (ml)</label><input type="number" step="0.01" data-field="al_tot_bino3" disabled={isReadOnly} value={toInputVal(obs.al_tot_bino3)} onChange={(e) => setNum('al2o3', 'al_tot_bino3', e.target.value)} className={fieldCls('al_tot_bino3')} /></div>
-                <div><label className={lblCls}>Factor E (BiNO<sub>3</sub>)</label><input type="number" step="0.001" data-field="al_e_factor" disabled={isReadOnly} value={toInputVal(obs.al_e_factor)} onChange={(e) => setNum('al2o3', 'al_e_factor', e.target.value)} className={fieldCls('al_e_factor')} /></div>
-                <div><label className={lblCls}>EDTA Molarity (M)</label><input type="number" step="0.0001" data-field="al_edta_molarity" disabled={isReadOnly} value={toInputVal(obs.al_edta_molarity)} onChange={(e) => setNum('al2o3', 'al_edta_molarity', e.target.value)} className={fieldCls('al_edta_molarity')} /></div>
-                <div><label className={lblCls}>Stock Vol (ml)</label><input type="number" step="1" data-field="al_stock_vol" disabled={isReadOnly} value={toInputVal(obs.al_stock_vol)} onChange={(e) => setNum('al2o3', 'al_stock_vol', e.target.value)} className={fieldCls('al_stock_vol')} /></div>
-                <div><label className={lblCls}>Aliquot Vol (ml)</label><input type="number" step="1" data-field="al_aliquot_vol" disabled={isReadOnly} value={toInputVal(obs.al_aliquot_vol)} onChange={(e) => setNum('al2o3', 'al_aliquot_vol', e.target.value)} className={fieldCls('al_aliquot_vol')} /></div>
+                <div><label className={lblCls}>EDTA Iron (ml)</label><DecimalInput dataField="al_edta_iron" disabled={isReadOnly} value={obs.al_edta_iron} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_edta_iron: v })); }} className={fieldCls('al_edta_iron')} /></div>
+                <div><label className={lblCls}>Excess EDTA (ml)</label><DecimalInput dataField="al_excess_edta" disabled={isReadOnly} value={obs.al_excess_edta} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_excess_edta: v })); }} className={fieldCls('al_excess_edta')} /></div>
+                <div><label className={lblCls}>Back EDTA (ml)</label><DecimalInput dataField="al_back_edta" disabled={isReadOnly} value={obs.al_back_edta} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_back_edta: v })); }} className={fieldCls('al_back_edta')} /></div>
+                <div><label className={lblCls}>Tot BiNO<sub>3</sub> (ml)</label><DecimalInput dataField="al_tot_bino3" disabled={isReadOnly} value={obs.al_tot_bino3} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_tot_bino3: v })); }} className={fieldCls('al_tot_bino3')} /></div>
+                <div><label className={lblCls}>Factor E (BiNO<sub>3</sub>)</label><DecimalInput dataField="al_e_factor" disabled={isReadOnly} value={obs.al_e_factor} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_e_factor: v })); }} className={fieldCls('al_e_factor')} /></div>
+                <div><label className={lblCls}>EDTA Molarity (M)</label><DecimalInput dataField="al_edta_molarity" disabled={isReadOnly} value={obs.al_edta_molarity} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_edta_molarity: v })); }} className={fieldCls('al_edta_molarity')} /></div>
+                <div><label className={lblCls}>Stock Vol (ml)</label><DecimalInput dataField="al_stock_vol" disabled={isReadOnly} value={obs.al_stock_vol} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_stock_vol: v })); }} className={fieldCls('al_stock_vol')} /></div>
+                <div><label className={lblCls}>Aliquot Vol (ml)</label><DecimalInput dataField="al_aliquot_vol" disabled={isReadOnly} value={obs.al_aliquot_vol} onChange={(v) => { markSectionDirty('al2o3'); setObs((p) => ({ ...p, al_aliquot_vol: v })); }} className={fieldCls('al_aliquot_vol')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Tot EDTA (ml)</label><input readOnly value={calc.al_tot_edta ?? '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Net B.R. (ml)</label><input readOnly value={calc.al_br ?? '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Dilution (D)</label><input readOnly value={calc.al_dilution_factor ?? '—'} className={calcCls} /></div>
@@ -811,10 +810,10 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <FractionFormula prefix="CaO (%)" numerator={<>B.R. &times; 0.05608 &times; M<sub>EDTA</sub> &times; 100 &times; D</>} denominator="Sample Wt" />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                <div><label className={lblCls}>CaO B.R. (ml)</label><input type="number" step="0.01" data-field="cao_br" disabled={isReadOnly} value={toInputVal(obs.cao_br)} onChange={(e) => { markSectionDirty('mgo'); setNum('cao', 'cao_br', e.target.value); }} className={fieldCls('cao_br')} /></div>
-                <div><label className={lblCls}>EDTA Molarity (M)</label><input type="number" step="0.0001" data-field="cao_edta_molarity" disabled={isReadOnly} value={toInputVal(obs.cao_edta_molarity)} onChange={(e) => setNum('cao', 'cao_edta_molarity', e.target.value)} className={fieldCls('cao_edta_molarity')} /></div>
-                <div><label className={lblCls}>Stock Vol (ml)</label><input type="number" step="1" data-field="cao_stock_vol" disabled={isReadOnly} value={toInputVal(obs.cao_stock_vol)} onChange={(e) => setNum('cao', 'cao_stock_vol', e.target.value)} className={fieldCls('cao_stock_vol')} /></div>
-                <div><label className={lblCls}>Aliquot Vol (ml)</label><input type="number" step="1" data-field="cao_aliquot_vol" disabled={isReadOnly} value={toInputVal(obs.cao_aliquot_vol)} onChange={(e) => setNum('cao', 'cao_aliquot_vol', e.target.value)} className={fieldCls('cao_aliquot_vol')} /></div>
+                <div><label className={lblCls}>CaO B.R. (ml)</label><DecimalInput dataField="cao_br" disabled={isReadOnly} value={obs.cao_br} onChange={(v) => { markSectionDirty('mgo'); markSectionDirty('cao'); setObs((p) => ({ ...p, cao_br: v })); }} className={fieldCls('cao_br')} /></div>
+                <div><label className={lblCls}>EDTA Molarity (M)</label><DecimalInput dataField="cao_edta_molarity" disabled={isReadOnly} value={obs.cao_edta_molarity} onChange={(v) => { markSectionDirty('cao'); setObs((p) => ({ ...p, cao_edta_molarity: v })); }} className={fieldCls('cao_edta_molarity')} /></div>
+                <div><label className={lblCls}>Stock Vol (ml)</label><DecimalInput dataField="cao_stock_vol" disabled={isReadOnly} value={obs.cao_stock_vol} onChange={(v) => { markSectionDirty('cao'); setObs((p) => ({ ...p, cao_stock_vol: v })); }} className={fieldCls('cao_stock_vol')} /></div>
+                <div><label className={lblCls}>Aliquot Vol (ml)</label><DecimalInput dataField="cao_aliquot_vol" disabled={isReadOnly} value={obs.cao_aliquot_vol} onChange={(v) => { markSectionDirty('cao'); setObs((p) => ({ ...p, cao_aliquot_vol: v })); }} className={fieldCls('cao_aliquot_vol')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Dilution (D)</label><input readOnly value={calc.cao_dilution_factor ?? '—'} className={calcCls} /></div>
                 {reqSet.has('cao') && (
                   <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">CaO (%)</label><input readOnly value={calc.cao !== null ? calc.cao.toFixed(2) : '—'} className={calcCls} /></div>
@@ -858,11 +857,11 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
                 <FractionFormula prefix="MgO (%)" numerator={<>(B.R.<sub>MgO</sub> &minus; B.R.<sub>CaO</sub>) &times; 0.04032 &times; M<sub>EDTA</sub> &times; 100 &times; D</>} denominator="Sample Wt" />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
-                <div><label className={lblCls}>MgO B.R. (ml)</label><input type="number" step="0.01" data-field="mgo_br" disabled={isReadOnly} value={toInputVal(obs.mgo_br)} onChange={(e) => setNum('mgo', 'mgo_br', e.target.value)} className={fieldCls('mgo_br')} /></div>
+                <div><label className={lblCls}>MgO B.R. (ml)</label><DecimalInput dataField="mgo_br" disabled={isReadOnly} value={obs.mgo_br} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_br: v })); }} className={fieldCls('mgo_br')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">CaO B.R. (ml)</label><input readOnly value={obs.cao_br ?? '—'} className={calcCls} /></div>
-                <div><label className={lblCls}>EDTA Molarity (M)</label><input type="number" step="0.0001" data-field="mgo_edta_molarity" disabled={isReadOnly} value={toInputVal(obs.mgo_edta_molarity)} onChange={(e) => setNum('mgo', 'mgo_edta_molarity', e.target.value)} className={fieldCls('mgo_edta_molarity')} /></div>
-                <div><label className={lblCls}>Stock Vol (ml)</label><input type="number" step="1" data-field="mgo_stock_vol" disabled={isReadOnly} value={toInputVal(obs.mgo_stock_vol)} onChange={(e) => setNum('mgo', 'mgo_stock_vol', e.target.value)} className={fieldCls('mgo_stock_vol')} /></div>
-                <div><label className={lblCls}>Aliquot Vol (ml)</label><input type="number" step="1" data-field="mgo_aliquot_vol" disabled={isReadOnly} value={toInputVal(obs.mgo_aliquot_vol)} onChange={(e) => setNum('mgo', 'mgo_aliquot_vol', e.target.value)} className={fieldCls('mgo_aliquot_vol')} /></div>
+                <div><label className={lblCls}>EDTA Molarity (M)</label><DecimalInput dataField="mgo_edta_molarity" disabled={isReadOnly} value={obs.mgo_edta_molarity} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_edta_molarity: v })); }} className={fieldCls('mgo_edta_molarity')} /></div>
+                <div><label className={lblCls}>Stock Vol (ml)</label><DecimalInput dataField="mgo_stock_vol" disabled={isReadOnly} value={obs.mgo_stock_vol} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_stock_vol: v })); }} className={fieldCls('mgo_stock_vol')} /></div>
+                <div><label className={lblCls}>Aliquot Vol (ml)</label><DecimalInput dataField="mgo_aliquot_vol" disabled={isReadOnly} value={obs.mgo_aliquot_vol} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_aliquot_vol: v })); }} className={fieldCls('mgo_aliquot_vol')} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">Dilution (D)</label><input readOnly value={calc.mgo_dilution_factor ?? '—'} className={calcCls} /></div>
                 <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">MgO (%)</label><input readOnly value={calc.mgo !== null ? calc.mgo.toFixed(2) : '—'} className={calcCls} /></div>
               </div>
@@ -912,12 +911,12 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
             <FractionFormula prefix="MgO (%)" numerator={<>(B.R.<sub>MgO</sub> &minus; B.R.<sub>CaO</sub>) &times; 0.04032 &times; M<sub>EDTA</sub> &times; 100 &times; D</>} denominator={<>Sample Wt<sub>after LOI</sub></>} />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
-            <div><label className={lblCls}>Wt After LOI (g)</label><input type="number" step="0.0001" data-field="ppc_mgo_sample_wt_after_loi" disabled={isReadOnly} value={toInputVal(obs.ppc_mgo_sample_wt_after_loi)} onChange={(e) => setNum('mgo', 'ppc_mgo_sample_wt_after_loi', e.target.value)} className={fieldCls('ppc_mgo_sample_wt_after_loi')} /></div>
-            <div><label className={lblCls}>CaO B.R. (ml)</label><input type="number" step="0.01" data-field="cao_br" disabled={isReadOnly} value={toInputVal(obs.cao_br)} onChange={(e) => setNum('mgo', 'cao_br', e.target.value)} className={fieldCls('cao_br')} /></div>
-            <div><label className={lblCls}>MgO B.R. (ml)</label><input type="number" step="0.01" data-field="mgo_br" disabled={isReadOnly} value={toInputVal(obs.mgo_br)} onChange={(e) => setNum('mgo', 'mgo_br', e.target.value)} className={fieldCls('mgo_br')} /></div>
-            <div><label className={lblCls}>EDTA Molarity (M)</label><input type="number" step="0.0001" data-field="mgo_edta_molarity" disabled={isReadOnly} value={toInputVal(obs.mgo_edta_molarity)} onChange={(e) => setNum('mgo', 'mgo_edta_molarity', e.target.value)} className={fieldCls('mgo_edta_molarity')} /></div>
-            <div><label className={lblCls}>Stock Vol (ml)</label><input type="number" step="1" data-field="mgo_stock_vol" disabled={isReadOnly} value={toInputVal(obs.mgo_stock_vol)} onChange={(e) => setNum('mgo', 'mgo_stock_vol', e.target.value)} className={fieldCls('mgo_stock_vol')} /></div>
-            <div><label className={lblCls}>Aliquot Vol (ml)</label><input type="number" step="1" data-field="mgo_aliquot_vol" disabled={isReadOnly} value={toInputVal(obs.mgo_aliquot_vol)} onChange={(e) => setNum('mgo', 'mgo_aliquot_vol', e.target.value)} className={fieldCls('mgo_aliquot_vol')} /></div>
+            <div><label className={lblCls}>Wt After LOI (g)</label><WeightInput dataField="ppc_mgo_sample_wt_after_loi" disabled={isReadOnly} value={obs.ppc_mgo_sample_wt_after_loi} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, ppc_mgo_sample_wt_after_loi: v })); }} className={fieldCls('ppc_mgo_sample_wt_after_loi')} /></div>
+            <div><label className={lblCls}>CaO B.R. (ml)</label><DecimalInput dataField="cao_br" disabled={isReadOnly} value={obs.cao_br} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, cao_br: v })); }} className={fieldCls('cao_br')} /></div>
+            <div><label className={lblCls}>MgO B.R. (ml)</label><DecimalInput dataField="mgo_br" disabled={isReadOnly} value={obs.mgo_br} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_br: v })); }} className={fieldCls('mgo_br')} /></div>
+            <div><label className={lblCls}>EDTA Molarity (M)</label><DecimalInput dataField="mgo_edta_molarity" disabled={isReadOnly} value={obs.mgo_edta_molarity} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_edta_molarity: v })); }} className={fieldCls('mgo_edta_molarity')} /></div>
+            <div><label className={lblCls}>Stock Vol (ml)</label><DecimalInput dataField="mgo_stock_vol" disabled={isReadOnly} value={obs.mgo_stock_vol} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_stock_vol: v })); }} className={fieldCls('mgo_stock_vol')} /></div>
+            <div><label className={lblCls}>Aliquot Vol (ml)</label><DecimalInput dataField="mgo_aliquot_vol" disabled={isReadOnly} value={obs.mgo_aliquot_vol} onChange={(v) => { markSectionDirty('mgo'); setObs((p) => ({ ...p, mgo_aliquot_vol: v })); }} className={fieldCls('mgo_aliquot_vol')} /></div>
             <div><label className="block text-[12px] font-semibold text-sky-800 mb-0.5">MgO (%)</label><input readOnly value={calc.mgo !== null ? calc.mgo.toFixed(2) : '—'} className={calcCls} /></div>
           </div>
         </div>

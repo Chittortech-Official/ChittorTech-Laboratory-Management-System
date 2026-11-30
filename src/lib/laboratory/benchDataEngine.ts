@@ -54,6 +54,53 @@ export function getApplicableBenchForms(
   return forms;
 }
 
+export function isCategoryStatusPending(status?: string | null): boolean {
+  const st = String(status || 'pending').trim().toLowerCase();
+  return st !== 'submitted' && st !== 'tech_approved' && st !== 'completed';
+}
+
+export function getPendingBenchForms(
+  sample: Pick<
+    LaboratoryRequestSample,
+    | 'product_type'
+    | 'chemical_tests'
+    | 'mechanical_tests'
+    | 'chemical_tester_id'
+    | 'mechanical_tester_id'
+    | 'assigned_tester_id'
+    | 'chemical_testing_status'
+    | 'mechanical_testing_status'
+  >,
+  userId: string
+): BenchFormType[] {
+  return getApplicableBenchForms(sample, userId).filter((formType) => {
+    const st =
+      formType === 'mechanical'
+        ? sample.mechanical_testing_status
+        : sample.chemical_testing_status;
+    return isCategoryStatusPending(st);
+  });
+}
+
+export function countTesterPendingAssignments(
+  samples: Array<
+    Pick<
+      LaboratoryRequestSample,
+      | 'product_type'
+      | 'chemical_tests'
+      | 'mechanical_tests'
+      | 'chemical_tester_id'
+      | 'mechanical_tester_id'
+      | 'assigned_tester_id'
+      | 'chemical_testing_status'
+      | 'mechanical_testing_status'
+    >
+  >,
+  userId: string
+): number {
+  return samples.reduce((sum, s) => sum + getPendingBenchForms(s, userId).length, 0);
+}
+
 export interface ChemicalBenchObservations {
   testing_start_date: string;
   testing_completed_date: string;
