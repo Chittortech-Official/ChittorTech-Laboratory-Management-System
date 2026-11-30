@@ -138,8 +138,8 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
   const [actionNote, setActionNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadAccountRequests = useCallback(async () => {
-    setLoadingAcc(true);
+  const loadAccountRequests = useCallback(async (silent = false) => {
+    if (!silent) setLoadingAcc(true);
     try {
       const qs = new URLSearchParams({
         status: accStatus,
@@ -155,14 +155,14 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
       setAccTotal(data.total || 0);
       setSummary((prev) => ({ ...prev, pendingAccountRequests: data.pendingCount ?? prev.pendingAccountRequests }));
     } catch (err: any) {
-      showError({ title: 'Load Failed', message: err?.message || 'Unable to load account requests.' });
+      if (!silent) showError({ title: 'Load Failed', message: err?.message || 'Unable to load account requests.' });
     } finally {
-      setLoadingAcc(false);
+      if (!silent) setLoadingAcc(false);
     }
   }, [accStatus, accSearch, accSort, accPage, showError]);
 
-  const loadUsers = useCallback(async () => {
-    setLoadingUsers(true);
+  const loadUsers = useCallback(async (silent = false) => {
+    if (!silent) setLoadingUsers(true);
     try {
       const qs = new URLSearchParams({
         search: userSearch,
@@ -178,14 +178,14 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
       setUsersTotal(data.total || 0);
       if (data.summary) setSummary(data.summary);
     } catch (err: any) {
-      showError({ title: 'Load Failed', message: err?.message || 'Unable to load user directory.' });
+      if (!silent) showError({ title: 'Load Failed', message: err?.message || 'Unable to load user directory.' });
     } finally {
-      setLoadingUsers(false);
+      if (!silent) setLoadingUsers(false);
     }
   }, [userSearch, userRoleFilter, userStatusFilter, userPage, showError]);
 
-  const loadRoleUpgrades = useCallback(async () => {
-    setLoadingUpgrades(true);
+  const loadRoleUpgrades = useCallback(async (silent = false) => {
+    if (!silent) setLoadingUpgrades(true);
     try {
       const res = await fetch(`/api/admin/role-upgrade-requests?status=${encodeURIComponent(upgradeStatusFilter)}`, {
         cache: 'no-store',
@@ -195,9 +195,9 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
       setUpgradeRequests(data.requests || []);
       setSummary((prev) => ({ ...prev, pendingRoleUpgradeRequests: data.pendingCount ?? prev.pendingRoleUpgradeRequests }));
     } catch (err: any) {
-      showError({ title: 'Load Failed', message: err?.message || 'Unable to load role upgrade requests.' });
+      if (!silent) showError({ title: 'Load Failed', message: err?.message || 'Unable to load role upgrade requests.' });
     } finally {
-      setLoadingUpgrades(false);
+      if (!silent) setLoadingUpgrades(false);
     }
   }, [upgradeStatusFilter, showError]);
 
@@ -209,9 +209,9 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
 
   // Real-time sync for Account Requests, Role Upgrade Requests, and Users
   useWorkflowSync('admin', () => {
-    loadUsers();
-    loadAccountRequests();
-    loadRoleUpgrades();
+    loadUsers(true);
+    loadAccountRequests(true);
+    loadRoleUpgrades(true);
   });
 
   const handleViewUserDetails = async (u: AdminUserRow) => {

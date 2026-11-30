@@ -203,6 +203,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginAt,
         expiresAt: strictExpiry,
       };
+      const prevUser = userRef.current;
+      const prevMeta = sessionMetaRef.current;
+      const isSameSession =
+        prevMeta?.userId === meta.userId &&
+        prevMeta?.loginAt === meta.loginAt &&
+        prevMeta?.expiresAt === meta.expiresAt &&
+        prevUser?.id === profile.id &&
+        prevUser?.email === profile.email &&
+        prevUser?.fullName === profile.fullName &&
+        prevUser?.role === profile.role &&
+        prevUser?.mustChangePassword === profile.mustChangePassword &&
+        prevUser?.companyName === profile.companyName &&
+        prevUser?.plantName === profile.plantName &&
+        prevUser?.designation === profile.designation;
+
+      if (isSameSession) {
+        return;
+      }
+
       sessionMetaRef.current = meta;
       userRef.current = profile;
       setUser(profile);

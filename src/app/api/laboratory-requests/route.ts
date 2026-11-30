@@ -179,7 +179,7 @@ export async function GET(request: Request) {
 // POST /api/laboratory-requests - Create a new Test Request + Samples atomically
 export async function POST(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request, ['tester', 'technical_manager', 'qa_manager']);
+    const auth = await requireActiveUserSession(request, ['tester']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json().catch(() => ({}));

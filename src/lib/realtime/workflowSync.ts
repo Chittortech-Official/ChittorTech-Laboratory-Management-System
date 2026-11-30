@@ -61,11 +61,14 @@ export function useWorkflowSync(
     if (typeof window === 'undefined') return;
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastSyncAt = Date.now();
+    const runCallback = () => {
+      lastSyncAt = Date.now();
+      callbackRef.current();
+    };
     const triggerSync = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        callbackRef.current();
-      }, 200);
+      debounceTimer = setTimeout(runCallback, 200);
     };
 
     const matchesScope = (incoming?: string) =>
@@ -80,15 +83,13 @@ export function useWorkflowSync(
     };
     window.addEventListener(LOCAL_EVENT, handleLocal);
 
-    // 2. Window focus & tab visibility listener
+    // 2. Tab visibility listener (only sync if hidden longer than fallbackIntervalMs)
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncAt >= fallbackIntervalMs) {
         triggerSync();
       }
     };
-    const handleFocus = () => triggerSync();
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', handleFocus);
 
     // 3. Supabase Realtime Broadcast subscription
     const supabase = getSupabaseClient();
@@ -106,7 +107,7 @@ export function useWorkflowSync(
     // 4. Lightweight visible-tab fallback polling (15s default)
     const intervalId = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        callbackRef.current();
+        runCallback();
       }
     }, fallbackIntervalMs);
 
@@ -114,7 +115,6 @@ export function useWorkflowSync(
       if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener(LOCAL_EVENT, handleLocal);
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', handleFocus);
       clearInterval(intervalId);
       if (supabase && channel) {
         supabase.removeChannel(channel);

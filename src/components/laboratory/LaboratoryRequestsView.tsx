@@ -25,6 +25,7 @@ import { ActiveTesterOption, FeasibilityReviewModal } from './FeasibilityReviewM
 
 interface LaboratoryRequestsViewProps {
   user: UserProfile | null;
+  initialSubTab?: RequestsSubTab;
   onCountsUpdated?: (pendingCount: number) => void;
 }
 
@@ -35,6 +36,7 @@ const CHEM_MAP = Object.fromEntries(CHEMICAL_TEST_OPTIONS.map((t) => [t.key, t.l
 
 export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   user,
+  initialSubTab,
   onCountsUpdated,
 }) => {
   const role: LabRole | string = user?.role || 'tester';
@@ -43,8 +45,20 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   const isTester = role === 'tester';
 
   const [subTab, setSubTab] = useState<RequestsSubTab>(
-    isTechManager ? 'review_queue' : isTester ? 'my_assigned' : 'all_requests'
+    initialSubTab && (initialSubTab !== 'new_request' || isTester)
+      ? initialSubTab
+      : isTechManager
+      ? 'review_queue'
+      : isTester
+      ? 'my_assigned'
+      : 'all_requests'
   );
+
+  useEffect(() => {
+    if (initialSubTab === 'new_request' && isTester) {
+      setSubTab('new_request');
+    }
+  }, [initialSubTab, isTester]);
   const [requests, setRequests] = useState<LaboratoryServiceRequest[]>([]);
   const [testers, setTesters] = useState<ActiveTesterOption[]>([]);
   const [counts, setCounts] = useState({
@@ -122,7 +136,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       id: 'new_request',
       label: 'New Test Request',
       icon: <FilePlus className="w-3.5 h-3.5" />,
-      visible: true,
+      visible: isTester,
     },
     {
       id: 'review_queue',
@@ -314,12 +328,12 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       )}
 
       {/* 1. New Test Request */}
-      {subTab === 'new_request' && (
+      {subTab === 'new_request' && isTester && (
         <TestRequestForm
           user={user}
           onCreated={() => {
             loadData(true);
-            setSubTab(isTechManager ? 'review_queue' : 'all_requests');
+            setSubTab('all_requests');
           }}
         />
       )}

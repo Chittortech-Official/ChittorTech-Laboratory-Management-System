@@ -53,6 +53,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [totalCount, setTotalCount] = useState(0);
   const [approvalCounts, setApprovalCounts] = useState<ApprovalCounts | null>(null);
   const [requestsBadgeCount, setRequestsBadgeCount] = useState(0);
+  const [requestsInitialSubTab, setRequestsInitialSubTab] = useState<'new_request' | 'review_queue' | 'all_requests' | 'my_assigned' | undefined>(undefined);
   const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
 
   const fetchApprovalBadgeCounts = React.useCallback(async () => {
@@ -83,8 +84,8 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     } catch {}
   }, [userId, user?.role]);
 
-  const fetchRecentSummary = async () => {
-    setLoadingRecent(true);
+  const fetchRecentSummary = async (silent = false) => {
+    if (!silent) setLoadingRecent(true);
     try {
       const [recRes, appRes] = await Promise.all([
         fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`, { cache: 'no-store' }),
@@ -92,19 +93,24 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
       ]);
       const data = await recRes.json();
       if (recRes.ok && data.records) {
-        setRecentRecords(data.records);
-        setTotalCount(data.total || data.records.length);
+        setRecentRecords((prev) =>
+          JSON.stringify(prev) === JSON.stringify(data.records) ? prev : data.records
+        );
+        const nextTotal = data.total || data.records.length;
+        setTotalCount((prev) => (prev === nextTotal ? prev : nextTotal));
       }
       if (appRes.ok) {
         const appData = await appRes.json();
         if (appData?.counts) {
-          setApprovalCounts(appData.counts);
+          setApprovalCounts((prev) =>
+            JSON.stringify(prev) === JSON.stringify(appData.counts) ? prev : appData.counts
+          );
         }
       }
     } catch (e) {
       console.warn('Could not fetch recent records', e);
     } finally {
-      setLoadingRecent(false);
+      if (!silent) setLoadingRecent(false);
     }
   };
 
@@ -119,7 +125,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   // Real-time pending approval badge sync across all tabs
   useWorkflowSync('approvals', () => {
     if (activeTab === 'dashboard') {
-      fetchRecentSummary();
+      fetchRecentSummary(true);
     } else {
       fetchApprovalBadgeCounts();
     }
@@ -192,7 +198,10 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  if (item.id === 'laboratory_requests') setRequestsInitialSubTab(undefined);
+                  setActiveTab(item.id);
+                }}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   isActive
                     ? 'bg-[#D6E8FF] text-[#2563EB] shadow-2xs ring-1 ring-[#3B82F6]/25'
@@ -243,18 +252,18 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               </div>
 
               {/* Quick Actions */}
-              {(perms.newEntry || perms.reports) && (
+              {((perms.laboratoryRequests && user?.role === 'tester') || perms.reports) && (
                 <div className="flex items-center gap-2.5">
-                  {perms.newEntry && (
+                  {perms.laboratoryRequests && user?.role === 'tester' && (
                     <button
                       onClick={() => {
-                        setEditingRecord(null);
-                        setActiveTab('new_entry');
+                        setRequestsInitialSubTab('new_request');
+                        setActiveTab('laboratory_requests');
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B82F6] px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-[#2563EB] transition-colors"
                     >
                       <PlusCircle className="h-4 w-4" />
-                      <span>New Laboratory Entry</span>
+                      <span>New Test Request</span>
                     </button>
                   )}
                   {perms.reports && (
@@ -483,6 +492,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
       {activeTab === 'laboratory_requests' && perms.laboratoryRequests && (
         <LaboratoryRequestsView
           user={user}
+          initialSubTab={requestsInitialSubTab}
           onCountsUpdated={setRequestsBadgeCount}
         />
       )}
