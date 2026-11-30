@@ -192,6 +192,14 @@ export const ChemicalBenchForm: React.FC<ChemicalBenchFormProps> = ({
   };
 
   const handleSaveOrSubmit = async (action: 'save_draft' | 'submit') => {
+    if (busy || isReadOnly) return;
+    if (action === 'save_draft') {
+      const ok = await flushSave();
+      if (ok) {
+        broadcastWorkflowSync('requests');
+      }
+      return;
+    }
     if (action === 'submit') {
       const check = validateBenchSubmission({
         formType,

@@ -30,6 +30,7 @@ import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { TestRequestForm } from './TestRequestForm';
 import { ActiveTesterOption, FeasibilityReviewModal } from './FeasibilityReviewModal';
 import { BenchDataWorkspace } from './bench/BenchDataWorkspace';
+import { UnsavedChangesModal, useGuardedNavigation } from './bench/UnsavedChangesModal';
 
 interface LaboratoryRequestsViewProps {
   user: UserProfile | null;
@@ -85,6 +86,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     sampleId: string;
     formType: BenchFormType;
   } | null>(null);
+  const { guardAndRun, unsavedModalProps } = useGuardedNavigation();
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -295,7 +297,10 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSubTab(t.id)}
+                onClick={() => guardAndRun(() => {
+                  setActiveBenchTarget(null);
+                  setSubTab(t.id);
+                })}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                   subTab === t.id
                     ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
@@ -325,7 +330,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
           <span>Assigned: <strong>{counts.assigned}</strong></span>
           <button
             type="button"
-            onClick={() => loadData(false)}
+            onClick={() => guardAndRun(() => loadData(false))}
             className="ml-2 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-semibold"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -647,6 +652,8 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
           onUpdated={() => loadData(true)}
         />
       )}
+
+      <UnsavedChangesModal {...unsavedModalProps} />
     </div>
   );
 };

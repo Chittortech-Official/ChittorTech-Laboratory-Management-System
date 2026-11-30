@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BenchFormType } from '@/types';
+import { setUnsavedBenchGuard } from './unsavedGuard';
 
-export type AutosaveState = 'idle' | 'saving' | 'saved' | 'error';
+export type AutosaveState = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 
 function formatNowIST(): string {
   return new Date()
@@ -22,31 +23,19 @@ export function getDraftBackupKey(sampleId: string, formType: BenchFormType): st
 }
 
 export function readLocalDraftBackup<T>(
-  sampleId: string,
-  formType: BenchFormType,
-  serverUpdatedAt?: string | null
+  _sampleId: string,
+  _formType: BenchFormType,
+  _serverUpdatedAt?: string | null
 ): T | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(getDraftBackupKey(sampleId, formType));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { savedAtMs: number; observations: T };
-    if (!parsed?.observations) return null;
-    if (serverUpdatedAt && new Date(serverUpdatedAt).getTime() >= parsed.savedAtMs) {
-      window.localStorage.removeItem(getDraftBackupKey(sampleId, formType));
-      return null;
-    }
-    return parsed.observations;
-  } catch {
-    return null;
-  }
+  // Manual saving mode: always restore from the authoritative database record.
+  return null;
 }
 
 export function clearLocalDraftBackup(sampleId: string, formType: BenchFormType): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(getDraftBackupKey(sampleId, formType));
-  } catch { }
+  } catch {}
 }
 
 export function useBenchAutosave<T extends Record<string, any>>(params: {
@@ -56,7 +45,6 @@ export function useBenchAutosave<T extends Record<string, any>>(params: {
   reviewedSections: Record<string, boolean>;
   initialUpdatedAt?: string | null;
   isReadOnly: boolean;
-  debounceMs?: number;
 }) {
   const {
     sampleId,
@@ -65,7 +53,6 @@ export function useBenchAutosave<T extends Record<string, any>>(params: {
     reviewedSections,
     initialUpdatedAt,
     isReadOnly,
-    debounceMs = 1200,
   } = params;
 
   const [autosaveState, setAutosaveState] = useState<AutosaveState>(
@@ -85,147 +72,136 @@ export function useBenchAutosave<T extends Record<string, any>>(params: {
       : null
   );
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState<boolean>(false);
 
   const lastUpdatedAtRef = useRef<string | null>(initialUpdatedAt || null);
   const dirtyRef = useRef<boolean>(false);
   const inFlightRef = useRef<boolean>(false);
   const mountedRef = useRef<boolean>(true);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPayloadRef = useRef<T>({ ...observations, reviewed_sections: reviewedSections });
   latestPayloadRef.current = { ...observations, reviewed_sections: reviewedSections };
 
-  const lastSerializedRef = useRef<string>(
+  const lastSavedSerializedRef = useRef<string>(
     JSON.stringify({ ...observations, reviewed_sections: reviewedSections })
   );
 
-  const performSave = useCallback(
-    async (keepalive = false): Promise<boolean> => {
-      if (isReadOnly || !dirtyRef.current) return true;
-      if (inFlightRef.current && !keepalive) return false;
+  const performManualSave = useCallback(async (): Promise<boolean> => {
+    if (isReadOnly) return false;
+    if (!dirtyRef.current && autosaveState !== 'error') {
+      return true;
+    }
+    if (inFlightRef.current) return false;
 
-      inFlightRef.current = true;
-      if (mountedRef.current && !keepalive) {
-        setAutosaveState('saving');
-        setSaveError(null);
-      }
+    inFlightRef.current = true;
+    if (mountedRef.current) {
+      setAutosaveState('saving');
+      setSaveError(null);
+    }
 
-      const payloadToSave = latestPayloadRef.current;
-
-      try {
-        const res = await fetch('/api/bench-data', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          keepalive,
-          body: JSON.stringify({
-            sampleId,
-            formType,
-            action: 'save_draft',
-            expectedUpdatedAt: lastUpdatedAtRef.current,
-            observations: payloadToSave,
-          }),
-        });
-
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || `Save failed (HTTP ${res.status})`);
-        }
-
-        if (data.record?.updated_at) {
-          lastUpdatedAtRef.current = data.record.updated_at;
-        }
-        dirtyRef.current = false;
-        clearLocalDraftBackup(sampleId, formType);
-
-        if (mountedRef.current) {
-          setAutosaveState('saved');
-          setLastSavedIST(formatNowIST());
-          setSaveError(null);
-        }
-        return true;
-      } catch (err: any) {
-        if (mountedRef.current) {
-          setAutosaveState('error');
-          setSaveError(err?.message || 'Unable to save draft');
-        }
-        return false;
-      } finally {
-        inFlightRef.current = false;
-      }
-    },
-    [formType, isReadOnly, sampleId]
-  );
-
-  // Detect observation or reviewed-section changes and schedule debounced save
-  useEffect(() => {
-    if (isReadOnly) return;
-    const serialized = JSON.stringify({ ...observations, reviewed_sections: reviewedSections });
-    if (serialized === lastSerializedRef.current) return;
-    lastSerializedRef.current = serialized;
-    dirtyRef.current = true;
+    const payloadToSave = latestPayloadRef.current;
+    const serializedBeingSaved = JSON.stringify(payloadToSave);
 
     try {
-      window.localStorage.setItem(
-        getDraftBackupKey(sampleId, formType),
-        JSON.stringify({ savedAtMs: Date.now(), observations: { ...observations, reviewed_sections: reviewedSections } })
-      );
-    } catch { }
+      const res = await fetch('/api/bench-data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sampleId,
+          formType,
+          action: 'save_draft',
+          expectedUpdatedAt: lastUpdatedAtRef.current,
+          observations: payloadToSave,
+        }),
+      });
 
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      void performSave(false);
-    }, debounceMs);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Save failed (HTTP ${res.status})`);
+      }
 
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [debounceMs, formType, isReadOnly, observations, performSave, reviewedSections, sampleId]);
+      if (data.record?.updated_at) {
+        lastUpdatedAtRef.current = data.record.updated_at;
+      }
+      lastSavedSerializedRef.current = serializedBeingSaved;
+      const stillDirty = JSON.stringify(latestPayloadRef.current) !== serializedBeingSaved;
+      dirtyRef.current = stillDirty;
+      clearLocalDraftBackup(sampleId, formType);
 
-  // Flush immediately on browser tab switch, pagehide, beforeunload, and unmount (app tab / form switch)
+      if (mountedRef.current) {
+        setIsDirty(stillDirty);
+        setAutosaveState(stillDirty ? 'unsaved' : 'saved');
+        setLastSavedIST(formatNowIST());
+        setSaveError(null);
+      }
+      return true;
+    } catch (err: any) {
+      if (mountedRef.current) {
+        setAutosaveState('error');
+        setSaveError(err?.message || 'Save Failed — Please Retry');
+      }
+      return false;
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [autosaveState, formType, isReadOnly, sampleId]);
+
+  // Detect unsaved changes without triggering automatic database saves
+  useEffect(() => {
+    if (isReadOnly) {
+      setUnsavedBenchGuard(null);
+      return;
+    }
+    const serialized = JSON.stringify({ ...observations, reviewed_sections: reviewedSections });
+    const changed = serialized !== lastSavedSerializedRef.current;
+    dirtyRef.current = changed;
+    setIsDirty(changed);
+    if (changed) {
+      setAutosaveState((prev) => (prev === 'saving' || prev === 'error' ? prev : 'unsaved'));
+      setUnsavedBenchGuard({
+        isDirty: true,
+        saveDraft: performManualSave,
+      });
+    } else {
+      setUnsavedBenchGuard(null);
+    }
+  }, [isReadOnly, observations, performManualSave, reviewedSections]);
+
+  // Register navigation unsaved-changes guard & native beforeunload confirmation
   useEffect(() => {
     mountedRef.current = true;
-    if (isReadOnly) return;
+    if (isReadOnly || !isDirty) {
+      setUnsavedBenchGuard(null);
+      return () => {
+        mountedRef.current = false;
+        setUnsavedBenchGuard(null);
+      };
+    }
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden' && dirtyRef.current) {
-        if (timerRef.current) clearTimeout(timerRef.current);
-        void performSave(true);
-      }
-    };
-
-    const handlePageHide = () => {
-      if (dirtyRef.current) {
-        if (timerRef.current) clearTimeout(timerRef.current);
-        void performSave(true);
-      }
-    };
+    setUnsavedBenchGuard({
+      isDirty: true,
+      saveDraft: performManualSave,
+    });
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirtyRef.current || autosaveState === 'error') {
-        void performSave(true);
+      if (dirtyRef.current) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('beforeunload', handleBeforeUnload);
-
     return () => {
       mountedRef.current = false;
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      if (dirtyRef.current) {
-        void performSave(true);
-      }
+      setUnsavedBenchGuard(null);
     };
-  }, [autosaveState, isReadOnly, performSave]);
+  }, [isDirty, isReadOnly, performManualSave]);
 
   const markManualSaved = useCallback(
     (updatedAt?: string | null) => {
+      lastSavedSerializedRef.current = JSON.stringify(latestPayloadRef.current);
       dirtyRef.current = false;
+      setIsDirty(false);
       if (updatedAt) lastUpdatedAtRef.current = updatedAt;
       clearLocalDraftBackup(sampleId, formType);
       setAutosaveState('saved');
@@ -237,10 +213,11 @@ export function useBenchAutosave<T extends Record<string, any>>(params: {
 
   return {
     autosaveState,
+    isDirty,
     lastSavedIST,
     saveError,
     lastUpdatedAtRef,
-    flushSave: () => performSave(false),
+    flushSave: performManualSave,
     markManualSaved,
   };
 }

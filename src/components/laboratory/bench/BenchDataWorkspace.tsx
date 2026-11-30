@@ -13,6 +13,7 @@ import { ChemicalBenchForm } from './ChemicalBenchForm';
 import { MechanicalBenchForm } from './MechanicalBenchForm';
 import { CHEMICAL_TEST_OPTIONS, MECHANICAL_TEST_OPTIONS } from '@/lib/laboratory/serviceRequestConstants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
+import { UnsavedChangesModal, useGuardedNavigation } from './UnsavedChangesModal';
 
 interface BenchDataWorkspaceProps {
   sampleId: string;
@@ -54,9 +55,10 @@ export const BenchDataWorkspace: React.FC<BenchDataWorkspaceProps> = ({
   const [applicableForms, setApplicableForms] = useState<BenchFormType[]>([]);
   const [recordsByForm, setRecordsByForm] = useState<Record<string, LaboratoryRecord>>({});
   const [activeForm, setActiveForm] = useState<BenchFormType | null>(initialFormType || null);
+  const { guardAndRun, unsavedModalProps } = useGuardedNavigation();
 
-  const loadBenchContext = useCallback(async () => {
-    setLoading(true);
+  const loadBenchContext = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/bench-data?sampleId=${encodeURIComponent(sampleId)}`, {
@@ -125,7 +127,7 @@ export const BenchDataWorkspace: React.FC<BenchDataWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
             <button
               type="button"
-              onClick={onBack}
+              onClick={() => guardAndRun(onBack)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[12px] font-semibold text-slate-700"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -167,7 +169,11 @@ export const BenchDataWorkspace: React.FC<BenchDataWorkspaceProps> = ({
                 <button
                   key={f}
                   type="button"
-                  onClick={() => setActiveForm(f)}
+                  onClick={() => {
+                    if (f !== activeForm) {
+                      guardAndRun(() => setActiveForm(f));
+                    }
+                  }}
                   className={`px-2.5 py-1 rounded text-[12px] font-semibold border transition-colors ${
                     isActive
                       ? 'bg-blue-600 text-white border-blue-600'
@@ -216,7 +222,7 @@ export const BenchDataWorkspace: React.FC<BenchDataWorkspaceProps> = ({
           formType={activeForm}
           requestedTests={sample.chemical_tests || []}
           existingRecord={recordsByForm[activeForm] || null}
-          onSaved={loadBenchContext}
+          onSaved={() => loadBenchContext(true)}
         />
       )}
 
@@ -232,9 +238,11 @@ export const BenchDataWorkspace: React.FC<BenchDataWorkspaceProps> = ({
           testerName={user?.fullName || 'Tester'}
           requestedTests={sample.mechanical_tests || []}
           existingRecord={recordsByForm.mechanical || null}
-          onSaved={loadBenchContext}
+          onSaved={() => loadBenchContext(true)}
         />
       )}
+
+      <UnsavedChangesModal {...unsavedModalProps} />
     </div>
   );
 };

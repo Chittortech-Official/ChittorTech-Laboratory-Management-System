@@ -24,6 +24,7 @@ import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { getRolePermissions } from '@/lib/auth/permissions';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { FolderKanban, BookOpen, Shield, ClipboardList, FileCheck2 } from 'lucide-react';
+import { UnsavedChangesModal, useGuardedNavigation } from './bench/UnsavedChangesModal';
 
 interface LaboratoryDashboardProps {
   activeTab?: DashboardTab;
@@ -55,6 +56,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [requestsBadgeCount, setRequestsBadgeCount] = useState(0);
   const [requestsInitialSubTab, setRequestsInitialSubTab] = useState<'new_request' | 'review_queue' | 'all_requests' | 'my_assigned' | undefined>(undefined);
   const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
+  const { guardAndRun, unsavedModalProps } = useGuardedNavigation();
 
   const fetchApprovalBadgeCounts = React.useCallback(async () => {
     if (!userId) return;
@@ -199,8 +201,11 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  if (item.id === 'laboratory_requests') setRequestsInitialSubTab(undefined);
-                  setActiveTab(item.id);
+                  if (item.id === activeTab) return;
+                  guardAndRun(() => {
+                    if (item.id === 'laboratory_requests') setRequestsInitialSubTab(undefined);
+                    setActiveTab(item.id);
+                  });
                 }}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   isActive
@@ -594,6 +599,8 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           </div>
         </div>
       )}
+
+      <UnsavedChangesModal {...unsavedModalProps} />
     </div>
   );
 };
