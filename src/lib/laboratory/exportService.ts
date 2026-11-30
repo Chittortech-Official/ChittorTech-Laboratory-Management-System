@@ -4,6 +4,43 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { calculateBoguePhases } from './bogueEngine';
 import { getWorkflowStatusMeta } from './approvalWorkflow';
+import {
+  calculateChemicalBenchResults,
+  calculateMechanicalBenchResults,
+  type ChemicalBenchObservations,
+  type MechanicalBenchObservations,
+} from './benchDataEngine';
+
+function fmtWeight4(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toFixed(4) : '-';
+}
+
+function fmtVal(v: unknown, decimals?: number): string {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  return decimals !== undefined ? n.toFixed(decimals) : String(n);
+}
+
+function fmtIstDateTime(iso?: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  return (
+    d
+      .toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }) + ' IST'
+  );
+}
 
 export interface ReportMeta {
   title?: string;
@@ -120,14 +157,14 @@ export function generatePdfDocument(records: LaboratoryRecord[], meta: ReportMet
 
   // Col 3
   doc.setFont('helvetica', 'bold');
-  doc.text('Authorized User:', 210, 35);
+  doc.text('Authorized User:', 202, 35);
   doc.setFont('helvetica', 'normal');
-  doc.text(meta.userName || meta.userEmail || 'QA Chemist', 240, 35);
+  doc.text(meta.userName || meta.userEmail || 'QA Chemist', 232, 35);
 
   doc.setFont('helvetica', 'bold');
-  doc.text('Compliance:', 210, 42);
+  doc.text('Compliance:', 202, 42);
   doc.setFont('helvetica', 'normal');
-  doc.text('ISO / ASTM / BIS QA Protocol', 240, 42);
+  doc.text('ISO / ASTM / BIS QA Protocol', 232, 42);
 
   // 3. Structured Data Table in exact standard parameter sequence:
   // LOI -> IR -> SO3 -> SiO2 -> Al2O3 -> Fe2O3 -> CaO -> MgO -> K2O -> Na2O -> Chloride
@@ -138,15 +175,15 @@ export function generatePdfDocument(records: LaboratoryRecord[], meta: ReportMet
     'Shift',
     'LOI %',
     'IR %',
-    'SO₃ %',
-    'SiO₂ %',
-    'Al₂O₃ %',
-    'Fe₂O₃ %',
+    'SO3 %',
+    'SiO2 %',
+    'Al2O3 %',
+    'Fe2O3 %',
     'CaO %',
     'MgO %',
-    'K₂O %',
-    'Na₂O %',
-    'Cl⁻ %',
+    'K2O %',
+    'Na2O %',
+    'Cl- %',
     'f-CaO %',
     'Total %',
   ];
@@ -214,6 +251,403 @@ export function generatePdfDocument(records: LaboratoryRecord[], meta: ReportMet
       doc.text(pageStr, pageWidth - 14, pageHeight - 6, { align: 'right' });
     },
   });
+
+  // 4. Detailed Per-Record Laboratory Bench & Analysis Pages
+  const drawFooter = () => {
+    const pageStr = `Page ${doc.internal.pages.length - 1}`;
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      'ChittorTech QA Laboratory Management System | Detailed Laboratory Test Record | Confidential',
+      14,
+      pageHeight - 6
+    );
+    doc.text(pageStr, pageWidth - 14, pageHeight - 6, { align: 'right' });
+  };
+
+  for (const r of records) {
+    doc.addPage();
+
+    // Header banner on detail page
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageWidth, 20, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text('ChittorTech QA Laboratories — Detailed Laboratory Record', 14, 9);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(meta.plantName || 'Integrated Materials QA Plant', 14, 15.5);
+    doc.text(`Generated: ${currentDate}`, pageWidth - 14, 15.5, { align: 'right' });
+
+    const wfStatus = r.workflow_status || 'draft';
+    const statusMeta = getWorkflowStatusMeta(r);
+    const isFinalApproved = wfStatus === 'finalized';
+    const bench = (r.bench_observations as any) || null;
+    const raw = (bench?.raw || null) as any;
+    const isChemBench = r.bench_form_type === 'chemical_opc' || r.bench_form_type === 'chemical_ppc';
+    const isMechBench = r.bench_form_type === 'mechanical';
+
+    const testMethod = isChemBench
+      ? 'IS 4032:1985 (RA 2019) - Chemical Analysis of Hydraulic Cement'
+      : isMechBench
+      ? 'IS 4031 (Parts 2, 3, 4, 5 & 6) - Physical & Mechanical Testing of Cement'
+      : 'IS 4032 / ASTM C114 - Cement Chemical Oxide Analysis';
+
+    // Unapproved banner if not finalized
+    let nextY = 24;
+    if (!isFinalApproved) {
+      doc.setFillColor(254, 242, 242);
+      doc.setDrawColor(252, 165, 165);
+      doc.roundedRect(14, nextY, pageWidth - 28, 7, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(185, 28, 28);
+      doc.text(
+        'UNAPPROVED - FOR INTERNAL REVIEW ONLY (Not Finalized by QA Manager)',
+        pageWidth / 2,
+        nextY + 4.7,
+        { align: 'center' }
+      );
+      nextY += 10;
+    }
+
+    // Record metadata grid
+    autoTable(doc, {
+      startY: nextY,
+      body: [
+        [
+          { content: 'Application Ref', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          r.application_ref || `REC-${String(r.id).slice(0, 6).toUpperCase()}`,
+          { content: 'Sample Code', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          r.sample_id || '-',
+          { content: 'Approval Status', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          `${statusMeta.label} (Rev ${r.revision_number ?? 1})`,
+        ],
+        [
+          { content: 'Category / Product', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          r.category || '-',
+          { content: 'Tester / Chemist', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          r.submitted_by_name || bench?.analystName || meta.userName || 'Tester',
+          { content: 'Test / Shift', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          `${formatDateDDMMYYYY(r.test_date)} | ${r.shift || 'General'}`,
+        ],
+        [
+          { content: 'Testing Start', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          formatDateDDMMYYYY(r.testing_start_date || raw?.testing_start_date),
+          { content: 'Testing Completed', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          formatDateDDMMYYYY(r.testing_completed_date || raw?.testing_completed_date),
+          { content: 'Test Method', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          testMethod,
+        ],
+      ],
+      theme: 'grid',
+      styles: { fontSize: 7.5, cellPadding: 1.8, textColor: [30, 41, 59] },
+      margin: { left: 14, right: 14 },
+      didDrawPage: drawFooter,
+    });
+
+    const detailRows: Array<[string, string, string, string]> = [];
+    const reqSet = new Set<string>(Array.isArray(bench?.requestedTests) ? bench.requestedTests : []);
+
+    if (isChemBench && raw) {
+      const chemCalc =
+        bench?.calculated ||
+        calculateChemicalBenchResults(
+          r.bench_form_type as 'chemical_opc' | 'chemical_ppc',
+          raw as Partial<ChemicalBenchObservations>
+        );
+      const isOpc = r.bench_form_type === 'chemical_opc';
+      const includeAll = reqSet.size === 0;
+
+      if (includeAll || reqSet.has('loi')) {
+        detailRows.push([
+          'Loss on Ignition (LOI)',
+          `Wt: ${fmtWeight4(raw.loi_sample_wt)} g | W1: ${fmtWeight4(raw.loi_w1)} g | W2: ${fmtWeight4(raw.loi_w2)} g | W3: ${fmtWeight4(raw.loi_w3)} g`,
+          '((W2 - W3) x 100) / (W2 - W1)',
+          chemCalc.loi !== null ? `${Number(chemCalc.loi).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('ir')) {
+        detailRows.push([
+          'Insoluble Residue (IR)',
+          `Sample Wt: ${fmtWeight4(raw.ir_so3_sample_wt)} g | W1: ${fmtWeight4(raw.ir_w1)} g | W2: ${fmtWeight4(raw.ir_w2)} g`,
+          '((W2 - W1) x 100) / Wt',
+          chemCalc.ir !== null ? `${Number(chemCalc.ir).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('so3')) {
+        detailRows.push([
+          'Sulphur Trioxide (SO3)',
+          `Sample Wt: ${fmtWeight4(raw.ir_so3_sample_wt)} g | W1: ${fmtWeight4(raw.so3_w1)} g | W2: ${fmtWeight4(raw.so3_w2)} g`,
+          '((W2 - W1) x 34.3) / Wt',
+          chemCalc.so3 !== null ? `${Number(chemCalc.so3).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('chloride')) {
+        detailRows.push([
+          'Chloride (Cl-)',
+          `Wt: ${fmtWeight4(raw.cl_sample_wt)} g | V1: ${fmtVal(raw.cl_v1_agno3)} ml (N1=${fmtVal(raw.cl_n1_agno3)}) | V2: ${fmtVal(raw.cl_v2_nh4scn)} ml (N2=${fmtVal(raw.cl_n2_nh4scn)})`,
+          '[((V1 x N1) - (V2 x N2)) x 3.546] / Wt',
+          chemCalc.chloride !== null ? `${Number(chemCalc.chloride).toFixed(4)} %` : '-',
+        ]);
+      }
+      if (isOpc && (includeAll || reqSet.has('sio2'))) {
+        detailRows.push([
+          'Silicon Dioxide (SiO2)',
+          `Wt: ${fmtWeight4(raw.main_sample_wt)} g | No-HF: ${fmtVal(chemCalc.sio2_without_hf)}% (W1=${fmtWeight4(raw.sio2_no_hf_w1)}, W2=${fmtWeight4(raw.sio2_no_hf_w2)}) | With-HF: ${fmtVal(chemCalc.sio2_with_hf)}% (W1=${fmtWeight4(raw.sio2_with_hf_w1)}, W2=${fmtWeight4(raw.sio2_with_hf_w2)})`,
+          `((W2 - W1) x 100) / Wt (${raw.sio2_convention || 'with_hf'})`,
+          chemCalc.sio2 !== null ? `${Number(chemCalc.sio2).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (isOpc && (includeAll || reqSet.has('fe2o3'))) {
+        detailRows.push([
+          'Ferric Oxide (Fe2O3)',
+          `Wt: ${fmtWeight4(raw.main_sample_wt)} g | B.R.: ${fmtVal(raw.fe_br)} ml | M: ${fmtVal(raw.fe_edta_molarity)} | D: ${fmtVal(chemCalc.fe_dilution_factor)}`,
+          '(B.R. x 0.07985 x M x 100 x D) / Wt',
+          chemCalc.fe2o3 !== null ? `${Number(chemCalc.fe2o3).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (isOpc && (includeAll || reqSet.has('al2o3'))) {
+        detailRows.push([
+          'Aluminium Oxide (Al2O3)',
+          `Tot EDTA: ${fmtVal(chemCalc.al_tot_edta)} ml (Fe=${fmtVal(raw.al_edta_iron)}, Exc=${fmtVal(raw.al_excess_edta)}, Back=${fmtVal(raw.al_back_edta)}) | BiNO3: ${fmtVal(raw.al_tot_bino3)} ml (E=${fmtVal(raw.al_e_factor)}) | Net B.R.: ${fmtVal(chemCalc.al_br)} ml | D: ${fmtVal(chemCalc.al_dilution_factor)}`,
+          '(B.R. x 0.05098 x M x 100 x D) / Wt',
+          chemCalc.al2o3 !== null ? `${Number(chemCalc.al2o3).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (isOpc && (includeAll || reqSet.has('cao'))) {
+        detailRows.push([
+          'Calcium Oxide (CaO)',
+          `Wt: ${fmtWeight4(raw.main_sample_wt)} g | B.R.: ${fmtVal(raw.cao_br)} ml | M: ${fmtVal(raw.cao_edta_molarity)} | D: ${fmtVal(chemCalc.cao_dilution_factor)}`,
+          '(B.R. x 0.05608 x M x 100 x D) / Wt',
+          chemCalc.cao !== null ? `${Number(chemCalc.cao).toFixed(2)} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('mgo')) {
+        detailRows.push([
+          'Magnesium Oxide (MgO)',
+          `Wt${!isOpc ? ' (After LOI)' : ''}: ${fmtWeight4(isOpc ? raw.main_sample_wt : raw.ppc_mgo_sample_wt_after_loi)} g | MgO B.R.: ${fmtVal(raw.mgo_br)} ml | CaO B.R.: ${fmtVal(raw.cao_br)} ml | M: ${fmtVal(raw.mgo_edta_molarity)} | D: ${fmtVal(chemCalc.mgo_dilution_factor)}`,
+          '((B.R.MgO - B.R.CaO) x 0.04032 x M x 100 x D) / Wt',
+          chemCalc.mgo !== null ? `${Number(chemCalc.mgo).toFixed(2)} %` : '-',
+        ]);
+      }
+    } else if (isMechBench && raw) {
+      const mechCalc =
+        bench?.calculated ||
+        calculateMechanicalBenchResults(raw as Partial<MechanicalBenchObservations>);
+      const includeAll = reqSet.size === 0;
+
+      if (mechCalc.consistency_avg_pct !== null || includeAll || reqSet.has('normal_consistency')) {
+        const reps = (raw.consistency_replicates || [])
+          .map(
+            (rep: any, i: number) =>
+              `#${i + 1}: Wt=${fmtWeight4(rep.sample_wt_g)}g, Water=${fmtVal(rep.water_taken_ml)}ml, Pen=${fmtVal(rep.plunger_penetration_mm)}mm (${fmtVal(mechCalc.consistency_values?.[i])}%)`
+          )
+          .join(' | ');
+        detailRows.push([
+          'Normal Consistency',
+          reps || '-',
+          '(Water x 100) / Sample Wt',
+          mechCalc.consistency_avg_pct !== null ? `${mechCalc.consistency_avg_pct} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('fineness_blaine')) {
+        const reps = (raw.fineness_replicates || [])
+          .map(
+            (rep: any, i: number) =>
+              `#${i + 1}: Wt=${fmtWeight4(rep.sample_wt_g)}g, t=${fmtVal(rep.observed_time_sec)}s, K=${fmtVal(rep.apparatus_constant_k)}, r=${fmtVal(rep.cement_density_r)} (${fmtVal(mechCalc.fineness_values?.[i])})`
+          )
+          .join(' | ');
+        detailRows.push([
+          'Fineness (Air Permeability)',
+          reps || '-',
+          '[(521.08 x K x sqrt(t)) x 0.1] / r',
+          mechCalc.fineness_avg_m2_kg !== null ? `${mechCalc.fineness_avg_m2_kg} m2/kg` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('initial_setting_time') || reqSet.has('final_setting_time')) {
+        const reps = (raw.setting_time_replicates || [])
+          .map(
+            (rep: any, i: number) =>
+              `#${i + 1}: X=${rep.water_added_dt || '-'}, Y=${rep.initial_needle_dt || '-'}, Z=${rep.final_needle_dt || '-'}`
+          )
+          .join(' | ');
+        detailRows.push([
+          'Initial & Final Setting Time',
+          `Sample Wt: ${fmtWeight4(raw.setting_time_sample_wt_g)} g | Water Req: ${fmtVal(mechCalc.setting_water_required_ml)} ml | ${reps}`,
+          'Initial = Y - X; Final = Z - X',
+          `IST: ${fmtVal(mechCalc.initial_setting_avg_min)} min | FST: ${fmtVal(mechCalc.final_setting_avg_min)} min`,
+        ]);
+      }
+      if (includeAll || reqSet.has('soundness_le_chatelier')) {
+        const reps = (raw.le_chatelier_replicates || [])
+          .map(
+            (rep: any, i: number) =>
+              `#${i + 1}: x1=${fmtVal(rep.x1_before_mm)}, x2=${fmtVal(rep.x2_after_mm)} (${fmtVal(mechCalc.le_chatelier_values_mm?.[i])} mm)`
+          )
+          .join(' | ');
+        detailRows.push([
+          'Le-Chatelier Soundness',
+          `Sample Wt: ${fmtWeight4(raw.le_chatelier_sample_wt_g)} g | Water Req: ${fmtVal(mechCalc.le_chatelier_water_required_ml)} ml | ${reps}`,
+          raw.le_chatelier_sign === 'x1_minus_x2' ? 'x1 - x2' : 'x2 - x1',
+          mechCalc.le_chatelier_avg_mm !== null ? `${mechCalc.le_chatelier_avg_mm} mm` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('soundness_autoclave')) {
+        const reps = (raw.autoclave_replicates || [])
+          .map(
+            (rep: any, i: number) =>
+              `#${i + 1}: X1=${fmtVal(rep.x1_ref_before)}, X2=${fmtVal(rep.x2_spec_before)}, X3=${fmtVal(rep.x3_ref_after)}, X4=${fmtVal(rep.x4_spec_after)}`
+          )
+          .join(' | ');
+        detailRows.push([
+          'Autoclave Soundness',
+          `Sample Wt: ${fmtWeight4(raw.autoclave_sample_wt_g)} g | Water Req: ${fmtVal(mechCalc.autoclave_water_required_ml)} ml | ${reps}`,
+          '[((X1 - X2) - (X3 - X4)) x 0.002 x 100] / 250',
+          mechCalc.autoclave_avg_pct !== null ? `${mechCalc.autoclave_avg_pct} %` : '-',
+        ]);
+      }
+      if (includeAll || reqSet.has('cs_72h') || reqSet.has('cs_168h') || reqSet.has('cs_672h')) {
+        const lines: string[] = [
+          `Sand: ${fmtWeight4(raw.cs_sand_wt_g)}g, Cement: ${fmtWeight4(raw.cs_cement_wt_g)}g, Water: ${fmtVal(mechCalc.cs_water_required_ml)}ml, Area: ${fmtVal(mechCalc.cs_cube_area_mm2)} mm2`,
+        ];
+        const avgs: string[] = [];
+        if (includeAll || reqSet.has('cs_72h')) {
+          lines.push(`3D (72+/-1h): Loads=[${(raw.cs_3d_loads_kn || []).join(', ')}] kN -> [${(mechCalc.cs_3d_strengths_mpa || []).join(', ')}] MPa`);
+          avgs.push(`3D: ${fmtVal(mechCalc.cs_3d_avg_mpa)} MPa`);
+        }
+        if (includeAll || reqSet.has('cs_168h')) {
+          lines.push(`7D (168+/-2h): Loads=[${(raw.cs_7d_loads_kn || []).join(', ')}] kN -> [${(mechCalc.cs_7d_strengths_mpa || []).join(', ')}] MPa`);
+          avgs.push(`7D: ${fmtVal(mechCalc.cs_7d_avg_mpa)} MPa`);
+        }
+        if (includeAll || reqSet.has('cs_672h')) {
+          lines.push(`28D (672+/-4h): Loads=[${(raw.cs_28d_loads_kn || []).join(', ')}] kN -> [${(mechCalc.cs_28d_strengths_mpa || []).join(', ')}] MPa`);
+          avgs.push(`28D: ${fmtVal(mechCalc.cs_28d_avg_mpa)} MPa`);
+        }
+        detailRows.push([
+          'Compressive Strength',
+          lines.join('\n'),
+          '(Load kN x 1000) / Area mm2',
+          avgs.join(' | '),
+        ]);
+      }
+    } else {
+      // Legacy / Daily Sheet Chemical Record
+      const oxideTotal = calculateOxideSum(r);
+      const eqAlkali = calculateEquivalentAlkali(r.na2o, r.k2o);
+      const bogue = calculateBoguePhases({
+        lime: r.lime,
+        silica: r.silica,
+        alumina: r.alumina,
+        iron: r.iron,
+        so3: r.so3,
+        magnesia: r.magnesia,
+        k2o: r.k2o ?? null,
+        na2o: r.na2o ?? null,
+        free_lime: r.free_lime ?? null,
+      });
+      const legacyItems: Array<[string, string, string, string]> = [
+        ['Loss on Ignition (LOI)', 'Gravimetric ignition test', 'IS 4032', r.loi !== null && r.loi !== undefined ? `${Number(r.loi).toFixed(2)} %` : '-'],
+        ['Insoluble Residue (IR)', 'Acid/Alkali insoluble residue', 'IS 4032', r.ir !== null && r.ir !== undefined ? `${Number(r.ir).toFixed(2)} %` : '-'],
+        ['Sulphur Trioxide (SO3)', 'BaSO4 gravimetric', 'IS 4032', r.so3 !== null && r.so3 !== undefined ? `${Number(r.so3).toFixed(2)} %` : '-'],
+        ['Silicon Dioxide (SiO2)', 'Silica determination', 'IS 4032', r.silica !== null && r.silica !== undefined ? `${Number(r.silica).toFixed(2)} %` : '-'],
+        ['Aluminium Oxide (Al2O3)', 'EDTA complexometric', 'IS 4032', r.alumina !== null && r.alumina !== undefined ? `${Number(r.alumina).toFixed(2)} %` : '-'],
+        ['Ferric Oxide (Fe2O3)', 'EDTA complexometric', 'IS 4032', r.iron !== null && r.iron !== undefined ? `${Number(r.iron).toFixed(2)} %` : '-'],
+        ['Calcium Oxide (CaO)', 'EDTA complexometric', 'IS 4032', r.lime !== null && r.lime !== undefined ? `${Number(r.lime).toFixed(2)} %` : '-'],
+        ['Magnesium Oxide (MgO)', 'EDTA complexometric', 'IS 4032', r.magnesia !== null && r.magnesia !== undefined ? `${Number(r.magnesia).toFixed(2)} %` : '-'],
+        ['Alkalis (K2O / Na2O / Eq)', `K2O=${fmtVal(r.k2o, 2)}% | Na2O=${fmtVal(r.na2o, 2)}%`, 'Na2O + 0.658 x K2O', eqAlkali !== null ? `${eqAlkali.toFixed(3)} %` : '-'],
+        ['Chloride (Cl-) & Free Lime', `Free Lime=${fmtVal(r.free_lime, 2)}%`, 'IS 4032', r.chloride !== null && r.chloride !== undefined ? `${Number(r.chloride).toFixed(4)} %` : '-'],
+        ['Total Oxides & Bogue Phases', `C3S=${fmtVal(bogue?.c3s, 2)}% | C2S=${fmtVal(bogue?.c2s, 2)}% | C3A=${fmtVal(bogue?.c3a, 2)}% | C4AF=${fmtVal(bogue?.c4af, 2)}%`, 'Bogue Equations', oxideTotal > 0 ? `${oxideTotal.toFixed(2)} %` : '-'],
+      ];
+      detailRows.push(...legacyItems);
+    }
+
+    const metaEndY = (doc as any).lastAutoTable?.finalY || nextY + 20;
+    autoTable(doc, {
+      startY: metaEndY + 3,
+      head: [['Parameter', 'Recorded Raw Observations & Intermediates', 'Formula', 'Final Result']],
+      body: detailRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        fontStyle: 'bold',
+      },
+      bodyStyles: {
+        fontSize: 7.2,
+        textColor: [30, 41, 59],
+        cellPadding: 1.8,
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 42 },
+        1: { cellWidth: 118 },
+        2: { cellWidth: 68 },
+        3: { halign: 'right', fontStyle: 'bold', cellWidth: 41 },
+      },
+      margin: { left: 14, right: 14 },
+      didDrawPage: drawFooter,
+    });
+
+    const tableEndY = (doc as any).lastAutoTable?.finalY || metaEndY + 50;
+    const signY = tableEndY + 5;
+    const neededHeight = 24;
+    let actualSignY = signY;
+    if (signY + neededHeight > pageHeight - 12) {
+      doc.addPage();
+      drawFooter();
+      actualSignY = 18;
+    }
+
+    const boxW = (pageWidth - 28 - 8) / 3;
+    const signBoxes = [
+      {
+        title: 'ANALYSED BY (TESTER)',
+        name: r.submitted_by_name || bench?.analystName || 'Not Yet Submitted',
+        time: r.submitted_at ? fmtIstDateTime(r.submitted_at) : '-',
+      },
+      {
+        title: 'CHECKED BY (TECHNICAL MANAGER)',
+        name: r.tech_reviewed_by_name || 'Pending Technical Review',
+        time: r.tech_reviewed_at ? fmtIstDateTime(r.tech_reviewed_at) : '-',
+      },
+      {
+        title: 'FINAL APPROVAL (QA MANAGER)',
+        name: r.qa_reviewed_by_name || 'Pending QA Approval',
+        time: r.qa_reviewed_at || r.finalized_at ? fmtIstDateTime(r.qa_reviewed_at || r.finalized_at) : '-',
+      },
+    ];
+
+    signBoxes.forEach((box, idx) => {
+      const x = 14 + idx * (boxW + 4);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(x, actualSignY, boxW, 22, 1.5, 1.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(box.title, x + 3, actualSignY + 4.5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(box.name, x + 3, actualSignY + 9.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(box.time, x + 3, actualSignY + 13.5);
+
+      doc.setDrawColor(203, 213, 225);
+      doc.line(x + 3, actualSignY + 17.5, x + boxW - 3, actualSignY + 17.5);
+      doc.setFontSize(6.2);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Signature & Date', x + 3, actualSignY + 20.5);
+    });
+  }
 
   return doc;
 }
