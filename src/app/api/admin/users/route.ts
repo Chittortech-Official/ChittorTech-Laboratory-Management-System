@@ -61,7 +61,7 @@ export async function GET(request: Request) {
         return {
           id: r.user_id as string,
           email: r.email as string,
-          fullName: (r.full_name || r.email?.split('@')[0] || 'User') as string,
+          fullName: (typeof r.full_name === 'string' ? r.full_name.trim() : '') as string,
           role: normalizeLabRole(r.role),
           isActive: r.is_active !== false,
           pendingActivation,

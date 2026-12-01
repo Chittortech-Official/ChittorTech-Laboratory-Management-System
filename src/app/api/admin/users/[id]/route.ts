@@ -1,5 +1,6 @@
 import { requireQaManagerAdmin, noStoreJson } from '@/lib/auth/adminGuard';
 import { getAdminSupabaseClient, LAB_ROLE_LABELS, normalizeLabRole } from '@/lib/auth/roleStore';
+import { validateFullNameInput } from '@/lib/auth/userNameHelper';
 import { revokeAllUserSessions } from '@/lib/auth/session';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { sendAccountStatusChangedEmail } from '@/lib/mail/mailer';
@@ -91,13 +92,26 @@ export async function PATCH(
     const body = await request.json().catch(() => ({}));
     const requestedRole = typeof body?.role === 'string' ? body.role.trim().toLowerCase() : undefined;
     const requestedActive = typeof body?.isActive === 'boolean' ? body.isActive : undefined;
+    const hasFullName = Object.prototype.hasOwnProperty.call(body || {}, 'fullName');
     const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+
+    let validatedFullName: string | undefined;
+    if (hasFullName) {
+      const check = validateFullNameInput(body?.fullName);
+      if (!check.valid) {
+        return noStoreJson(
+          { success: false, code: 'INVALID_FULL_NAME', error: check.error || 'Invalid full name.' },
+          { status: 400 }
+        );
+      }
+      validatedFullName = check.value;
+    }
 
     if (requestedRole !== undefined && !ALLOWED_ROLES.includes(requestedRole as LabRole)) {
       return noStoreJson({ success: false, error: 'Invalid target role.' }, { status: 400 });
     }
-    if (requestedRole === undefined && requestedActive === undefined) {
-      return noStoreJson({ success: false, error: 'Provide role or isActive to update.' }, { status: 400 });
+    if (requestedRole === undefined && requestedActive === undefined && validatedFullName === undefined) {
+      return noStoreJson({ success: false, error: 'Provide fullName, role, or isActive to update.' }, { status: 400 });
     }
 
     // Prevent QA Manager from demoting or deactivating their own account
@@ -141,14 +155,16 @@ export async function PATCH(
 
     const nextRole = (requestedRole as LabRole | undefined) || normalizeLabRole(existing.role);
     const nextActive = requestedActive !== undefined ? requestedActive : existing.is_active !== false;
+    const nextFullName = validatedFullName !== undefined ? validatedFullName : (existing.full_name || '');
 
     const { data: updated, error: updErr } = await supabase
       .from('user_role_assignments')
       .update({
         role: nextRole,
         is_active: nextActive,
+        full_name: nextFullName,
         assigned_by: auth.session.sub,
-        assigned_reason: reason || `Updated by QA Manager (${auth.session.fullName})`,
+        assigned_reason: reason || `Updated by QA Manager (${auth.session.fullName || 'QA Manager'})`,
         updated_at: new Date().toISOString(),
       })
       .eq('user_id', id)
@@ -169,8 +185,45 @@ export async function PATCH(
       return noStoreJson({ success: false, error: 'Failed to update user assignment.' }, { status: 500 });
     }
 
+    const previousFullName = typeof existing.full_name === 'string' ? existing.full_name.trim() : '';
+    const fullNameChanged = validatedFullName !== undefined && previousFullName !== nextFullName;
     const roleChanged = normalizeLabRole(existing.role) !== nextRole;
     const statusChanged = (existing.is_active !== false) !== nextActive;
+
+    if (validatedFullName !== undefined) {
+      await supabase.auth.admin
+        .updateUserById(id, {
+          user_metadata: {
+            ...(authLookup.user.user_metadata || {}),
+            full_name: nextFullName,
+          },
+        })
+        .catch(() => {});
+    }
+
+    if (fullNameChanged) {
+      await insertAuditLog({
+        supabase,
+        recordId: existing.id,
+        sampleId: existing.email,
+        action: 'USER_FULL_NAME_UPDATED',
+        actorRole: auth.role,
+        changedById: auth.session.sub,
+        changedByName: auth.session.fullName || 'QA Manager',
+        changedByEmail: auth.session.email,
+        oldValues: { full_name: previousFullName || null },
+        newValues: { full_name: nextFullName },
+        changedFields: [
+          {
+            field: 'full_name',
+            label: 'Full Name',
+            old_value: previousFullName || null,
+            new_value: nextFullName,
+          },
+        ],
+        reason: reason || `Full name updated from "${previousFullName || 'Unassigned'}" to "${nextFullName}"`,
+      });
+    }
 
     if (roleChanged) {
       await insertAuditLog({

@@ -2,10 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { 
-  LayoutDashboard, PlusCircle, Database, BarChart3, 
-  FileText, Mail, Settings, ShieldCheck, Beaker, 
-  Layers, Calendar, Clock, ArrowRight, CheckCircle2, 
+import {
+  LayoutDashboard, PlusCircle, Database, BarChart3,
+  FileText, Mail, Settings, ShieldCheck, Beaker,
+  Layers, Calendar, Clock, ArrowRight, CheckCircle2,
   Factory, User, AlertCircle, RefreshCw, Download, Sparkles, Zap
 } from 'lucide-react';
 import { ApprovalCounts, DashboardTab, LaboratoryRecord } from '@/types';
@@ -22,6 +22,7 @@ import { AdministrationPanel } from '../admin/AdministrationPanel';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { getRolePermissions } from '@/lib/auth/permissions';
+import { formatDisplayFullName } from '@/lib/auth/userNameHelper';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { FolderKanban, BookOpen, Shield, ClipboardList, FileCheck2 } from 'lucide-react';
 import { UnsavedChangesModal, useGuardedNavigation } from './bench/UnsavedChangesModal';
@@ -44,7 +45,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const setActiveTab = onTabChange || setInternalTab;
 
   const userId = user?.id || '';
-  const userName = user?.fullName || 'QA User';
+  const userName = formatDisplayFullName(user?.fullName);
   const userEmail = user?.email || '';
   const plantName = user?.plantName || user?.companyName || 'ChittorTech Materials QA Laboratory';
 
@@ -78,12 +79,12 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             user?.role === 'technical_manager'
               ? (reqData.counts.pending_review || 0) + (reqData.counts.approved || 0)
               : user?.role === 'tester'
-              ? reqData.counts.my_assigned || 0
-              : reqData.counts.pending_review || 0;
+                ? reqData.counts.my_assigned || 0
+                : reqData.counts.pending_review || 0;
           setRequestsBadgeCount(badge);
         }
       }
-    } catch {}
+    } catch { }
   }, [userId, user?.role]);
 
   const fetchRecentSummary = async (silent = false) => {
@@ -150,33 +151,33 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
       : []),
     ...(perms.submittedApplications
       ? [
-          {
-            id: 'submitted_applications' as DashboardTab,
-            label: 'Submitted Applications',
-            icon: <ClipboardList className="w-4 h-4" />,
-            badge: approvalCounts?.attention_count || 0,
-          },
-        ]
+        {
+          id: 'submitted_applications' as DashboardTab,
+          label: 'Submitted Applications',
+          icon: <ClipboardList className="w-4 h-4" />,
+          badge: approvalCounts?.attention_count || 0,
+        },
+      ]
       : []),
     ...(perms.laboratoryApprovals
       ? [
-          {
-            id: 'laboratory_approvals' as DashboardTab,
-            label: 'Laboratory Approvals',
-            icon: <ShieldCheck className="w-4 h-4" />,
-            badge: approvalCounts?.attention_count || 0,
-          },
-        ]
+        {
+          id: 'laboratory_approvals' as DashboardTab,
+          label: 'Laboratory Approvals',
+          icon: <ShieldCheck className="w-4 h-4" />,
+          badge: approvalCounts?.attention_count || 0,
+        },
+      ]
       : []),
     ...(perms.laboratoryRequests
       ? [
-          {
-            id: 'laboratory_requests' as DashboardTab,
-            label: 'Laboratory Requests',
-            icon: <FileCheck2 className="w-4 h-4" />,
-            badge: requestsBadgeCount,
-          },
-        ]
+        {
+          id: 'laboratory_requests' as DashboardTab,
+          label: 'Laboratory Requests',
+          icon: <FileCheck2 className="w-4 h-4" />,
+          badge: requestsBadgeCount,
+        },
+      ]
       : []),
     ...(perms.resources
       ? [{ id: 'laboratory_resources' as DashboardTab, label: 'Laboratory Resources', icon: <FolderKanban className="w-4 h-4" /> }]
@@ -207,11 +208,10 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                     setActiveTab(item.id);
                   });
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                  isActive
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${isActive
                     ? 'bg-[#D6E8FF] text-[#2563EB] shadow-2xs ring-1 ring-[#3B82F6]/25'
                     : 'text-[#64748B] hover:text-[#334155] hover:bg-white/60'
-                }`}
+                  }`}
               >
                 <span className={`shrink-0 ${isActive ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{item.icon}</span>
                 <span>{item.label}</span>
@@ -336,80 +336,80 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
           {/* Recent Records */}
           <div className="w-full bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Recent Laboratory Test Entries</h3>
-                  <p className="text-xs text-slate-500">Latest batches recorded in the chemical testing node</p>
-                </div>
-                <button
-                  onClick={() => setActiveTab('previous_records')}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
-                >
-                  View All Records <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Recent Laboratory Test Entries</h3>
+                <p className="text-xs text-slate-500">Latest batches recorded in the chemical testing node</p>
               </div>
+              <button
+                onClick={() => setActiveTab('previous_records')}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              >
+                View All Records <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-              {loadingRecent ? (
-                <div className="py-12 text-center text-slate-400 text-xs">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-blue-600" />
-                  Loading latest test batches...
-                </div>
-              ) : recentRecords.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl">
-                  <Beaker className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  <p className="font-semibold text-slate-600">No test entries saved yet.</p>
-                  {perms.newEntry ? (
-                    <>
-                      <p className="text-slate-400 mt-0.5">Click below to record your first Ball Mill chemical test.</p>
-                      <button
-                        onClick={() => setActiveTab('new_entry')}
-                        className="mt-3 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        + Add New Entry
-                      </button>
-                    </>
-                  ) : (
-                    <p className="text-slate-400 mt-0.5">Laboratory test entries recorded by testers will appear here.</p>
-                  )}
-                </div>
-              ) : (
-                <div className="overflow-x-auto border-t border-slate-300">
-                  <table className="w-full min-w-[550px] text-left border-collapse border border-slate-300 text-xs shadow-xs">
-                    <thead>
-                      <tr className="bg-slate-900 text-white uppercase text-[10px] font-extrabold tracking-wider border-b-2 border-slate-800">
-                        <th className="py-3 px-3.5 border-r border-slate-700 font-bold">Date</th>
-                        <th className="py-3 px-3 border-r border-slate-700 font-bold">Sample ID</th>
-                        <th className="py-3 px-3 border-r border-slate-700 font-bold">Category</th>
-                        <th className="py-3 px-3 text-right border-r border-slate-700 font-bold">Lime (CaO)</th>
-                        <th className="py-3 px-3 text-right border-r border-slate-700 font-bold">Silica (SiO₂)</th>
-                        <th className="py-3 px-3 text-right font-bold">SO₃</th>
+            {loadingRecent ? (
+              <div className="py-12 text-center text-slate-400 text-xs">
+                <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-blue-600" />
+                Loading latest test batches...
+              </div>
+            ) : recentRecords.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl">
+                <Beaker className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="font-semibold text-slate-600">No test entries saved yet.</p>
+                {perms.newEntry ? (
+                  <>
+                    <p className="text-slate-400 mt-0.5">Click below to record your first Ball Mill chemical test.</p>
+                    <button
+                      onClick={() => setActiveTab('new_entry')}
+                      className="mt-3 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                    >
+                      + Add New Entry
+                    </button>
+                  </>
+                ) : (
+                  <p className="text-slate-400 mt-0.5">Laboratory test entries recorded by testers will appear here.</p>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto border-t border-slate-300">
+                <table className="w-full min-w-[550px] text-left border-collapse border border-slate-300 text-xs shadow-xs">
+                  <thead>
+                    <tr className="bg-slate-900 text-white uppercase text-[10px] font-extrabold tracking-wider border-b-2 border-slate-800">
+                      <th className="py-3 px-3.5 border-r border-slate-700 font-bold">Date</th>
+                      <th className="py-3 px-3 border-r border-slate-700 font-bold">Sample ID</th>
+                      <th className="py-3 px-3 border-r border-slate-700 font-bold">Category</th>
+                      <th className="py-3 px-3 text-right border-r border-slate-700 font-bold">Lime (CaO)</th>
+                      <th className="py-3 px-3 text-right border-r border-slate-700 font-bold">Silica (SiO₂)</th>
+                      <th className="py-3 px-3 text-right font-bold">SO₃</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {recentRecords.map((r) => (
+                      <tr key={r.id} className="odd:bg-white even:bg-slate-50/70 hover:bg-blue-50/50 transition-colors">
+                        <td className="py-2.5 px-3 font-semibold font-mono text-slate-900 border-r border-b border-slate-200 whitespace-nowrap">{formatDateDDMMYYYY(r.test_date)}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-blue-700 border-r border-b border-slate-200">{r.sample_id}</td>
+                        <td className="py-2.5 px-3 border-r border-b border-slate-200">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-300/80">
+                            {r.category}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-r border-b border-slate-200">
+                          {r.lime !== null ? `${r.lime.toFixed(2)}%` : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-r border-b border-slate-200">
+                          {r.silica !== null ? `${r.silica.toFixed(2)}%` : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-b border-slate-200">
+                          {r.so3 !== null ? `${r.so3.toFixed(2)}%` : '-'}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {recentRecords.map((r) => (
-                        <tr key={r.id} className="odd:bg-white even:bg-slate-50/70 hover:bg-blue-50/50 transition-colors">
-                          <td className="py-2.5 px-3 font-semibold font-mono text-slate-900 border-r border-b border-slate-200 whitespace-nowrap">{formatDateDDMMYYYY(r.test_date)}</td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-blue-700 border-r border-b border-slate-200">{r.sample_id}</td>
-                          <td className="py-2.5 px-3 border-r border-b border-slate-200">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-300/80">
-                              {r.category}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-r border-b border-slate-200">
-                            {r.lime !== null ? `${r.lime.toFixed(2)}%` : '-'}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-r border-b border-slate-200">
-                            {r.silica !== null ? `${r.silica.toFixed(2)}%` : '-'}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 border-b border-slate-200">
-                            {r.so3 !== null ? `${r.so3.toFixed(2)}%` : '-'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -460,9 +460,9 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           onNavigateToNewEntry={
             perms.newEntry
               ? () => {
-                  setEditingRecord(null);
-                  setActiveTab('new_entry');
-                }
+                setEditingRecord(null);
+                setActiveTab('new_entry');
+              }
               : undefined
           }
         />

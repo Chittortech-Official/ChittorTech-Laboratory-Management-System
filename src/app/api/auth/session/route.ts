@@ -119,20 +119,24 @@ export async function GET(request: Request) {
   const userProfile: UserProfile = {
     ...sessionToUserProfile(session),
     role: resolved.role,
+    fullName: resolved.fullName !== undefined ? resolved.fullName : session.fullName,
     isActive: true,
     mustChangePassword: resolved.mustChangePassword,
   };
 
-  return NextResponse.json({
-    success: true,
-    authenticated: true,
-    expired: false,
-    user: userProfile,
-    loginAt: session.loginAt,
-    expiresAt: session.expiresAt,
-    remainingMs,
-    authMode: session.authMode,
-  });
+  return NextResponse.json(
+    {
+      success: true,
+      authenticated: true,
+      expired: false,
+      user: userProfile,
+      loginAt: session.loginAt,
+      expiresAt: session.expiresAt,
+      remainingMs,
+      authMode: session.authMode,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }
 
 // POST /api/auth/session - Establish or sync a fixed 24h server session cookie

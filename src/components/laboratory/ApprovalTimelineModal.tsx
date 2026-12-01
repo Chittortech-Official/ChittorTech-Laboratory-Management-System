@@ -14,6 +14,7 @@ import {
   Edit3,
   Loader2,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { ApprovalAction, ApprovalEvent, LabRole, LaboratoryRecord } from '@/types';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
@@ -30,6 +31,7 @@ interface ApprovalTimelineModalProps {
   onClose: () => void;
   onTransitionComplete: () => void;
   onEditReturnedOrDraft?: (record: LaboratoryRecord) => void;
+  onPermanentDelete?: (record: LaboratoryRecord) => void;
 }
 
 const EVENT_LABELS: Record<string, { label: string; color: string }> = {
@@ -95,6 +97,7 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   onClose,
   onTransitionComplete,
   onEditReturnedOrDraft,
+  onPermanentDelete,
 }) => {
   const { showSuccess, showError } = useConfirmationModal();
   const [liveRecord, setLiveRecord] = useState<LaboratoryRecord>(record);
@@ -582,12 +585,24 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
           </div>
         )}
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-          >
-            Close
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              Close
+            </button>
+            {userRole === 'qa_manager' && onPermanentDelete && (
+              <button
+                type="button"
+                onClick={() => onPermanentDelete(liveRecord)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Permanently Delete Record
+              </button>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {canTesterEdit && onEditReturnedOrDraft && (

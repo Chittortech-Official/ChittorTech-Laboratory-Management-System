@@ -81,6 +81,7 @@ export interface ResolvedRoleResult {
   role: LabRole;
   isActive: boolean;
   mustChangePassword: boolean;
+  fullName?: string;
   source: 'database' | 'auto_created' | 'table_missing' | 'deleted_in_auth';
 }
 
@@ -115,7 +116,7 @@ export async function resolveUserRoleAndStatus(params: {
 
   const { data, error } = await supabase
     .from('user_role_assignments')
-    .select('role, is_active')
+    .select('role, is_active, full_name')
     .eq('user_id', params.userId)
     .maybeSingle();
 
@@ -127,11 +128,18 @@ export async function resolveUserRoleAndStatus(params: {
   }
 
   if (data) {
+    const resolvedFullName =
+      typeof data.full_name === 'string' && data.full_name.trim()
+        ? data.full_name.trim()
+        : typeof authUser?.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()
+          ? authUser.user_metadata.full_name.trim()
+          : '';
     return {
       existsInAuth: true,
       role: normalizeLabRole(data.role),
       isActive: data.is_active !== false,
       mustChangePassword,
+      fullName: resolvedFullName,
       source: 'database',
     };
   }

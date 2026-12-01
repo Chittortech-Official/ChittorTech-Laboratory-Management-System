@@ -13,6 +13,8 @@ import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { getRolePermissions } from '@/lib/auth/permissions';
 import { canEditOrDeleteLabRecord, getWorkflowStatusMeta } from '@/lib/laboratory/approvalWorkflow';
+import { PermanentDeleteRecordModal } from './PermanentDeleteRecordModal';
+import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface PreviousRecordsProps {
   userId: string;
@@ -52,6 +54,7 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
 
   // Delete Confirmation State
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [permanentDeleteRecord, setPermanentDeleteRecord] = useState<LaboratoryRecord | null>(null);
   const [deleteReason, setDeleteReason] = useState<string>('');
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -615,6 +618,17 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          {user?.role === 'qa_manager' && (
+                            <button
+                              type="button"
+                              onClick={() => setPermanentDeleteRecord(r)}
+                              title="Permanently Delete Record (QA Manager Exclusive)"
+                              aria-label="Permanently Delete Record"
+                              className="p-1.5 text-red-700 hover:text-red-900 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1040,6 +1054,20 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {permanentDeleteRecord && user?.role === 'qa_manager' && (
+        <PermanentDeleteRecordModal
+          record={permanentDeleteRecord}
+          onClose={() => setPermanentDeleteRecord(null)}
+          onDeleted={(deletedId) => {
+            setPermanentDeleteRecord(null);
+            setRecords((prev) => prev.filter((item) => item.id !== deletedId));
+            fetchRecords();
+            broadcastWorkflowSync('approvals');
+            broadcastWorkflowSync('requests');
+            broadcastWorkflowSync('admin');
+          }}
+        />
       )}
     </div>
   );

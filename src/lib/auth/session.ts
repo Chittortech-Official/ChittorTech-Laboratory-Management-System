@@ -424,7 +424,11 @@ export async function requireActiveUserSession(
 
   return {
     ok: true,
-    session: { ...session, role: resolved.role },
+    session: {
+      ...session,
+      role: resolved.role,
+      fullName: resolved.fullName !== undefined ? resolved.fullName : session.fullName,
+    },
     role: resolved.role,
     isActive: true,
     remainingMs,

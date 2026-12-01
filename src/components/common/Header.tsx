@@ -12,6 +12,7 @@ import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { getRolePermissions } from '@/lib/auth/permissions';
 import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 import { LAB_ROLE_LABELS, normalizeLabRole } from '@/lib/auth/roleStore';
+import { formatDisplayFullName } from '@/lib/auth/userNameHelper';
 import { LiveIstClockPill } from './LiveIstClockPill';
 
 interface HeaderProps {
@@ -207,7 +208,7 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
   }, [isProfileOpen]);
 
   // Derived user display details
-  const displayName = user?.fullName || (user?.email ? user.email.split('@')[0] : 'QA Chemist');
+  const displayName = formatDisplayFullName(user?.fullName);
   const userInitials = displayName
     .split(' ')
     .filter(Boolean)

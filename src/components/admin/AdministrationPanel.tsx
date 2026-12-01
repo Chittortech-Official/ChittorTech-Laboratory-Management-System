@@ -9,6 +9,7 @@ import {
   Eye,
   KeyRound,
   Mail,
+  Pencil,
   RefreshCw,
   Search,
   Shield,
@@ -25,7 +26,9 @@ import { DEFAULT_PLANT_NAME, LAB_ROLE_LABELS } from '@/lib/auth/roleStore';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
-import { useWorkflowSync } from '@/lib/realtime/workflowSync';
+import { formatDisplayFullName } from '@/lib/auth/userNameHelper';
+import { broadcastWorkflowSync, useWorkflowSync } from '@/lib/realtime/workflowSync';
+import { EditableFullNameUser, UpdateUserFullNameModal } from './UpdateUserFullNameModal';
 
 type AdminSubTab = 'account_requests' | 'users' | 'role_upgrades';
 
@@ -85,7 +88,7 @@ const ROLE_BADGE_CLASS: Record<LabRole, string> = {
 };
 
 export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ currentUserId }) => {
-  const { user } = useAuth();
+  const { user, updateProfile } = useAuth();
   const { showSuccess, showError } = useConfirmationModal();
   const activePlantName = user?.plantName || DEFAULT_PLANT_NAME;
   const [subTab, setSubTab] = useState<AdminSubTab>('account_requests');
@@ -127,6 +130,7 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
     user: AdminUserRow & { assignedBy?: string; assignedReason?: string };
     history: any[];
   } | null>(null);
+  const [editingFullNameUser, setEditingFullNameUser] = useState<EditableFullNameUser | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     kind: 'approve_acc' | 'reject_acc' | 'change_role' | 'toggle_active' | 'reset_password' | 'approve_upgrade' | 'reject_upgrade';
     targetId: string;
@@ -720,7 +724,7 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
                         <tr key={u.id} className="hover:bg-slate-50/70">
                           <td className="py-3 px-3">
                             <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                              <span>{u.fullName}</span>
+                              <span>{formatDisplayFullName(u.fullName)}</span>
                               {isSelf && (
                                 <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-50 text-blue-700 border border-blue-200">
                                   YOU
@@ -774,10 +778,28 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
                               <button
                                 type="button"
                                 onClick={() => handleViewUserDetails(u)}
-                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
                                 title="View User Details & History"
                               >
                                 <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingFullNameUser({
+                                    id: u.id,
+                                    email: u.email,
+                                    fullName: u.fullName,
+                                    role: u.role,
+                                    isActive: u.isActive,
+                                    pendingActivation: u.pendingActivation,
+                                  })
+                                }
+                                className="p-1.5 rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                title="Edit Full Name"
+                                aria-label={`Edit Full Name for ${u.email}`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -1036,7 +1058,30 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
             </div>
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                <div><span className="text-slate-400 block">Name</span><strong>{selectedUserDetail.user.fullName}</strong></div>
+                <div>
+                  <span className="text-slate-400 block">Name</span>
+                  <div className="flex items-center gap-2">
+                    <strong>{formatDisplayFullName(selectedUserDetail.user.fullName)}</strong>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingFullNameUser({
+                          id: selectedUserDetail.user.id,
+                          email: selectedUserDetail.user.email,
+                          fullName: selectedUserDetail.user.fullName,
+                          role: selectedUserDetail.user.role,
+                          isActive: selectedUserDetail.user.isActive,
+                          pendingActivation: selectedUserDetail.user.pendingActivation,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-[10px] font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                      title="Edit Full Name"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      Edit Full Name
+                    </button>
+                  </div>
+                </div>
                 <div><span className="text-slate-400 block">Email</span><span className="font-mono">{selectedUserDetail.user.email}</span></div>
                 <div><span className="text-slate-400 block">Assigned Role</span><strong>{LAB_ROLE_LABELS[selectedUserDetail.user.role]}</strong></div>
                 <div><span className="text-slate-400 block">Status</span><strong>{selectedUserDetail.user.isActive ? 'Active' : 'Inactive'}</strong></div>
@@ -1063,6 +1108,31 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
             </div>
           </div>
         </div>
+      )}
+
+      {editingFullNameUser && (
+        <UpdateUserFullNameModal
+          user={editingFullNameUser}
+          onClose={() => setEditingFullNameUser(null)}
+          onUpdated={async (updatedUserId, newFullName) => {
+            setEditingFullNameUser(null);
+            setUsers((prev) =>
+              prev.map((row) => (row.id === updatedUserId ? { ...row, fullName: newFullName } : row))
+            );
+            setSelectedUserDetail((prev) =>
+              prev && prev.user.id === updatedUserId
+                ? { ...prev, user: { ...prev.user, fullName: newFullName } }
+                : prev
+            );
+            if (updatedUserId === currentUserId && updateProfile) {
+              await updateProfile({ fullName: newFullName }).catch(() => {});
+            }
+            loadUsers(true);
+            broadcastWorkflowSync('admin');
+            broadcastWorkflowSync('approvals');
+            broadcastWorkflowSync('requests');
+          }}
+        />
       )}
 
       {/* Confirmation Dialog */}

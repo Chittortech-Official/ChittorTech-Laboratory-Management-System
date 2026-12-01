@@ -9,12 +9,14 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import { ApprovalCounts, LabRole, LaboratoryRecord, LaboratoryRecordWithHistory } from '@/types';
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
-import { useWorkflowSync } from '@/lib/realtime/workflowSync';
+import { PermanentDeleteRecordModal } from './PermanentDeleteRecordModal';
+import { broadcastWorkflowSync, useWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface LaboratoryApprovalsViewProps {
   userId: string;
@@ -55,6 +57,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
   const isQaManager = userRole === 'qa_manager';
 
   const [records, setRecords] = useState<LaboratoryRecordWithHistory[]>([]);
+  const [permanentDeleteRecord, setPermanentDeleteRecord] = useState<LaboratoryRecord | null>(null);
   const [counts, setCounts] = useState<ApprovalCounts>({
     draft: 0,
     pending_technical_review: 0,
@@ -282,17 +285,30 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
                         <div className="text-[11px] text-slate-500">{formatIST(rec.tech_reviewed_at)}</div>
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <button
-                          onClick={() => setSelectedRecord(rec)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            needsAction
-                              ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
-                              : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                          }`}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          {needsAction ? 'Inspect & Review' : 'View History'}
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setSelectedRecord(rec)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              needsAction
+                                ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
+                                : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {needsAction ? 'Inspect & Review' : 'View History'}
+                          </button>
+                          {isQaManager && (
+                            <button
+                              type="button"
+                              onClick={() => setPermanentDeleteRecord(rec)}
+                              title="Permanently Delete Record"
+                              aria-label="Permanently Delete Record"
+                              className="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -310,6 +326,25 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
           userId={userId}
           onClose={() => setSelectedRecord(null)}
           onTransitionComplete={() => loadApprovals(true)}
+          onPermanentDelete={(rec) => {
+            setSelectedRecord(null);
+            setPermanentDeleteRecord(rec);
+          }}
+        />
+      )}
+
+      {permanentDeleteRecord && isQaManager && (
+        <PermanentDeleteRecordModal
+          record={permanentDeleteRecord}
+          onClose={() => setPermanentDeleteRecord(null)}
+          onDeleted={(deletedId) => {
+            setPermanentDeleteRecord(null);
+            setRecords((prev) => prev.filter((item) => item.id !== deletedId));
+            loadApprovals(true);
+            broadcastWorkflowSync('approvals');
+            broadcastWorkflowSync('requests');
+            broadcastWorkflowSync('admin');
+          }}
         />
       )}
     </div>

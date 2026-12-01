@@ -101,7 +101,9 @@ export interface LogAuditParams {
     | 'RECORD_CORRECTED'
     | 'RECORD_RESUBMITTED'
     | 'RECORD_FINALIZED'
-    | 'RECORD_LOCKED';
+    | 'RECORD_LOCKED'
+    | 'PERMANENT_RECORD_DELETED'
+    | 'USER_FULL_NAME_UPDATED';
   actorRole?: string | null;
   changedById: string;
   changedByName: string;

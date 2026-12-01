@@ -296,7 +296,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
             const path = urlStr.startsWith('http') ? new URL(urlStr).pathname : urlStr;
             if (path.startsWith('/api/') && !path.startsWith('/api/auth/')) {
-              void performSessionTermination(true);
+              const payload = await response
+                .clone()
+                .json()
+                .catch(() => null);
+              const nonSessionCodes = new Set([
+                'INVALID_REAUTH_PASSWORD',
+                'REAUTH_RATE_LIMITED',
+                'REAUTH_AUTHORIZATION_EXPIRED',
+              ]);
+              if (!payload?.code || !nonSessionCodes.has(String(payload.code))) {
+                void performSessionTermination(true);
+              }
             }
           } catch {
             // Ignore URL parse issues

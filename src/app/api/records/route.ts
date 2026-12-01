@@ -7,6 +7,7 @@ import { extractNextSampleId } from '@/lib/laboratory/sampleIdHelper';
 import { computeRecordDiff, insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import { requireActiveUserSession } from '@/lib/auth/session';
+import { resolveLiveUserNamesByIds, UNASSIGNED_FULL_NAME_LABEL } from '@/lib/auth/userNameHelper';
 import {
   canEditOrDeleteLabRecord,
   generateApplicationRef,
@@ -118,7 +119,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    const activeRecords = (data || [])
+    const rawActiveRecords = (data || [])
       .filter((r: any) => r.is_deleted !== true)
       .map((r: any) => {
         let k2o = r.k2o ?? null;
@@ -132,6 +133,34 @@ export async function GET(request: Request) {
         const na2o_eq = r.na2o_eq ?? calculateEquivalentAlkali(na2o, k2o);
         return { ...r, k2o, na2o, na2o_eq };
       });
+
+    const userIdsToResolve: Array<string | null | undefined> = [];
+    for (const r of rawActiveRecords) {
+      userIdsToResolve.push(r.submitted_by_id || r.user_id, r.tech_reviewed_by_id, r.qa_reviewed_by_id);
+    }
+    const liveNames = await resolveLiveUserNamesByIds(supabase, userIdsToResolve);
+
+    const activeRecords = rawActiveRecords.map((r: any) => {
+      const submitterId = r.submitted_by_id || r.user_id;
+      const submittedByName =
+        submitterId && liveNames.has(String(submitterId))
+          ? liveNames.get(String(submitterId)) || UNASSIGNED_FULL_NAME_LABEL
+          : r.submitted_by_name;
+      const techReviewedByName =
+        r.tech_reviewed_by_id && liveNames.has(String(r.tech_reviewed_by_id))
+          ? liveNames.get(String(r.tech_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+          : r.tech_reviewed_by_name;
+      const qaReviewedByName =
+        r.qa_reviewed_by_id && liveNames.has(String(r.qa_reviewed_by_id))
+          ? liveNames.get(String(r.qa_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+          : r.qa_reviewed_by_name;
+      return {
+        ...r,
+        submitted_by_name: submittedByName,
+        tech_reviewed_by_name: techReviewedByName,
+        qa_reviewed_by_name: qaReviewedByName,
+      };
+    });
     const sampleIds = activeRecords.map((r: any) => r.sample_id);
     return NextResponse.json({
       success: true,

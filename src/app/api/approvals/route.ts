@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { noStoreJson } from '@/lib/auth/adminGuard';
 import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
+import { resolveLiveUserNamesByIds, UNASSIGNED_FULL_NAME_LABEL } from '@/lib/auth/userNameHelper';
 import {
   computeApprovalCounts,
   computeHistoricalMetrics,
@@ -58,9 +59,32 @@ export async function GET(request: Request) {
         .eq('record_id', recordId)
         .order('created_at', { ascending: true });
 
+      const liveNames = await resolveLiveUserNamesByIds(supabase, [
+        rec.submitted_by_id || rec.user_id,
+        rec.tech_reviewed_by_id,
+        rec.qa_reviewed_by_id,
+      ]);
+      const submitterId = rec.submitted_by_id || rec.user_id;
+      const enrichedRec = {
+        ...rec,
+        workflow_status: wfStatus,
+        submitted_by_name:
+          submitterId && liveNames.has(String(submitterId))
+            ? liveNames.get(String(submitterId)) || UNASSIGNED_FULL_NAME_LABEL
+            : rec.submitted_by_name,
+        tech_reviewed_by_name:
+          rec.tech_reviewed_by_id && liveNames.has(String(rec.tech_reviewed_by_id))
+            ? liveNames.get(String(rec.tech_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+            : rec.tech_reviewed_by_name,
+        qa_reviewed_by_name:
+          rec.qa_reviewed_by_id && liveNames.has(String(rec.qa_reviewed_by_id))
+            ? liveNames.get(String(rec.qa_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+            : rec.qa_reviewed_by_name,
+      };
+
       return noStoreJson({
         success: true,
-        record: { ...rec, workflow_status: wfStatus },
+        record: enrichedRec,
         events: evtErr ? [] : events || [],
       });
     }
@@ -136,6 +160,24 @@ export async function GET(request: Request) {
 
     if (summaryOnly) {
       return noStoreJson({ success: true, counts });
+    }
+
+    const userIdsToResolve: Array<string | null | undefined> = [];
+    for (const r of activeRecords) {
+      userIdsToResolve.push(r.submitted_by_id || r.user_id, r.tech_reviewed_by_id, r.qa_reviewed_by_id);
+    }
+    const liveNames = await resolveLiveUserNamesByIds(supabase, userIdsToResolve);
+    for (const r of activeRecords) {
+      const submitterId = r.submitted_by_id || r.user_id;
+      if (submitterId && liveNames.has(String(submitterId))) {
+        r.submitted_by_name = liveNames.get(String(submitterId)) || UNASSIGNED_FULL_NAME_LABEL;
+      }
+      if (r.tech_reviewed_by_id && liveNames.has(String(r.tech_reviewed_by_id))) {
+        r.tech_reviewed_by_name = liveNames.get(String(r.tech_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL;
+      }
+      if (r.qa_reviewed_by_id && liveNames.has(String(r.qa_reviewed_by_id))) {
+        r.qa_reviewed_by_name = liveNames.get(String(r.qa_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL;
+      }
     }
 
     const filteredRecords =
