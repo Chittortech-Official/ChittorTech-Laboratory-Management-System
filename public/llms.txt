@@ -1,0 +1,28 @@
+# ChittorTech QA Laboratory Management System (ChittorTech LIMS)
+
+> Enterprise Laboratory Information Management System (LIMS) developed by ChittorTech for cement manufacturing plants, grinding units, and industrial materials testing laboratories. (Note: ChittorTech LIMS is an industrial Laboratory Information Management System, not an educational Learning Management System.)
+
+## Official Links
+- Corporate Website: https://chittortech.in/
+- LIMS Portal: https://lims.chittortech.in/
+- Contact Email: contact@chittortech.in
+
+## Product Category & Target Industries
+- Category: Industrial Quality Assurance & Quality Control (QA/QC) Laboratory Information Management System (LIMS)
+- Primary Industries: Cement manufacturing plants, cement grinding units, clinker & raw meal laboratories, and industrial materials testing laboratories across India.
+
+## Verified Capabilities
+- Laboratory Service Requests, Feasibility Review, and Work Allotment (Chemical & Mechanical categories)
+- Chemical Analysis Bench Forms (OPC & PPC) supporting IS 4032 oxide calculations with 0.0001 g weighing precision
+- Mechanical Testing Bench Forms supporting IS 4031 (Normal Consistency, Blaine Fineness, Initial & Final Setting Time, Le-Chatelier & Autoclave Soundness, 3D/7D/28D Compressive Strength)
+- Daily Testing Sheet & Coal Proximate/GCV & Blending Calculations
+- Cement Quality & Bogue Phase Calculations (C3S, C2S, C3A, C4AF, LSF, SM, AM, Equivalent Alkali)
+- XRF / Spectrometer File Auto-Import (Thermo Fisher ARL, Malvern PANalytical, Bruker S8 TIGER, Shimadzu)
+- Three-Level Review & Approval Workflow (Tester -> Technical Manager -> QA Manager) with immutable revision snapshots
+- Audit Trails with mandatory Reason-for-Change logging supporting ISO/IEC 17025:2017 & NABL laboratory governance workflows
+- Laboratory Equipment, Calibration, Controlled Documents, and Staff Competency Registers
+- Detailed A4 Print Preview, PDF Reports, and Excel/CSV Exports
+
+## Demo & Onboarding
+- Enterprise demonstrations can be requested via the "Request a Demo" workflow on https://lims.chittortech.in/ or by contacting contact@chittortech.in.
+
