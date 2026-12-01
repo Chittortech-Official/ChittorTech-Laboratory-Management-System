@@ -70,7 +70,7 @@ export async function GET(request: Request) {
 // POST /api/knowledge-centre/assistant - Strict Local-First Search + User-Approved External AI (Groq <-> OpenRouter)
 export async function POST(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
     if (!getRolePermissions(auth.role).aiAssistant) {
       return NextResponse.json(

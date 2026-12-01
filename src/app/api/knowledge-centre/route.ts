@@ -13,7 +13,7 @@ function getSupabase() {
 
 export async function GET(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const userId = auth.session.sub;
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const body = await request.json();

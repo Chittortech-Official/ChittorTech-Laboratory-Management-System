@@ -141,8 +141,15 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const perms = getRolePermissions(user?.role);
 
   const navItems: { id: DashboardTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'previous_records', label: 'Previous Records', icon: <Database className="w-4 h-4" /> },
+    ...(perms.dashboard
+      ? [{ id: 'dashboard' as DashboardTab, label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> }]
+      : []),
+    ...(perms.newEntry
+      ? [{ id: 'new_entry' as DashboardTab, label: 'New Entry', icon: <PlusCircle className="w-4 h-4" /> }]
+      : []),
+    ...(perms.previousRecords
+      ? [{ id: 'previous_records' as DashboardTab, label: 'Previous Records', icon: <Database className="w-4 h-4" /> }]
+      : []),
     ...(perms.analytics
       ? [{ id: 'analytics' as DashboardTab, label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> }]
       : []),
@@ -341,12 +348,14 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 <h3 className="text-sm font-bold text-slate-900">Recent Laboratory Test Entries</h3>
                 <p className="text-xs text-slate-500">Latest batches recorded in the chemical testing node</p>
               </div>
-              <button
-                onClick={() => setActiveTab('previous_records')}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
-              >
-                View All Records <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {perms.previousRecords && (
+                <button
+                  onClick={() => setActiveTab('previous_records')}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                >
+                  View All Records <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             {loadingRecent ? (
@@ -426,11 +435,11 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             <button
               onClick={() => {
                 setEditingRecord(null);
-                setActiveTab(editingRecord ? 'submitted_applications' : 'dashboard');
+                setActiveTab(editingRecord && perms.submittedApplications ? 'submitted_applications' : 'dashboard');
               }}
               className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
             >
-              &larr; {editingRecord ? 'Back to Submitted Applications' : 'Back to Dashboard'}
+              &larr; {editingRecord && perms.submittedApplications ? 'Back to Submitted Applications' : 'Back to Dashboard'}
             </button>
           </div>
           <NewEntryForm
@@ -439,19 +448,19 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             editRecord={editingRecord}
             onCancelEdit={() => {
               setEditingRecord(null);
-              setActiveTab('submitted_applications');
+              setActiveTab(perms.submittedApplications ? 'submitted_applications' : 'dashboard');
             }}
             onRecordSaved={() => {
               setEditingRecord(null);
               fetchRecentSummary();
-              setActiveTab('submitted_applications');
+              setActiveTab(perms.submittedApplications ? 'submitted_applications' : 'dashboard');
             }}
           />
         </div>
       )}
 
       {/* 3. PREVIOUS RECORDS TAB */}
-      {activeTab === 'previous_records' && (
+      {activeTab === 'previous_records' && perms.previousRecords && (
         <PreviousRecords
           userId={userId}
           userEmail={userEmail}

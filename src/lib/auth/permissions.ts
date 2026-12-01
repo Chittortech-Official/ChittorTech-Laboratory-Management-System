@@ -41,17 +41,17 @@ const MINIMAL_UNRESOLVED_PERMISSIONS: RolePermissionSet = {
 export const ROLE_PERMISSIONS: Record<LabRole, RolePermissionSet> = {
   tester: {
     dashboard: true,
-    newEntry: true,              // Enabled via Dashboard "New Laboratory Entry" button (no separate nav tab)
-    previousRecords: true,
-    submittedApplications: true, // Dedicated Tester tracking tab
+    newEntry: true,              // Dedicated "New Entry" tab for Tester
+    previousRecords: false,      // Restricted for Tester
+    submittedApplications: false,// Restricted for Tester
     laboratoryApprovals: false,  // Manager-only approval tab
-    laboratoryRequests: true,    // New Request + My Assigned Work
-    analytics: false,
-    reports: true,
-    resources: false,
-    knowledgeCentre: false,      // Restricted for Tester per Step 4 navigation spec
-    aiAssistant: false,          // Testers do not have AI Assistant access
-    administration: false,
+    laboratoryRequests: true,    // Assigned Laboratory Requests & results
+    analytics: false,            // Restricted for Tester
+    reports: false,              // Restricted for Tester
+    resources: false,            // Restricted for Tester
+    knowledgeCentre: false,      // Restricted for Tester
+    aiAssistant: false,          // Restricted for Tester
+    administration: false,       // Restricted for Tester
     editProfile: false,
     settings: false,
     contactSupport: false,

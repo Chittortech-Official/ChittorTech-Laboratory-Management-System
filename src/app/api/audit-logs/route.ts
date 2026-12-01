@@ -16,7 +16,7 @@ function getSupabase() {
 // GET /api/audit-logs?recordId=...&userId=...
 export async function GET(request: Request) {
   try {
-    const auth = await requireActiveUserSession(request);
+    const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(request.url);
