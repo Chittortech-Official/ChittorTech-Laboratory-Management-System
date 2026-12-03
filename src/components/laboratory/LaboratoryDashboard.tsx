@@ -60,8 +60,16 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   const [approvalCounts, setApprovalCounts] = useState<ApprovalCounts | null>(null);
   const [requestsBadgeCount, setRequestsBadgeCount] = useState(0);
   const [requestsInitialSubTab, setRequestsInitialSubTab] = useState<'new_request' | 'review_queue' | 'all_requests' | 'my_assigned' | undefined>(undefined);
-  const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
+  const [correctionRecord, setCorrectionRecord] = useState<LaboratoryRecord | null>(null);
+  const [correctionEntryMode, setCorrectionEntryMode] = useState<'daily_sheet' | 'single_sample'>('single_sample');
+  const [returnedFocusTrigger, setReturnedFocusTrigger] = useState(0);
   const { guardAndRun, unsavedModalProps } = useGuardedNavigation();
+
+  useEffect(() => {
+    if (!userId) {
+      setCorrectionRecord(null);
+    }
+  }, [userId]);
 
   const fetchApprovalBadgeCounts = React.useCallback(async () => {
     if (!userId) return;
@@ -146,7 +154,14 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
   const navItems: { id: DashboardTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     ...(perms.dashboard
-      ? [{ id: 'dashboard' as DashboardTab, label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> }]
+      ? [
+        {
+          id: 'dashboard' as DashboardTab,
+          label: 'Dashboard',
+          icon: <LayoutDashboard className="w-4 h-4" />,
+          badge: user?.role === 'tester' ? approvalCounts?.returned_for_correction || 0 : 0,
+        },
+      ]
       : []),
     ...(perms.newEntry
       ? [{ id: 'new_entry' as DashboardTab, label: 'New Entry', icon: <PlusCircle className="w-4 h-4" /> }]
@@ -213,8 +228,9 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  if (item.id === activeTab) return;
+                  if (item.id === activeTab && !correctionRecord) return;
                   guardAndRun(() => {
+                    setCorrectionRecord(null);
                     if (item.id === 'laboratory_requests') setRequestsInitialSubTab(undefined);
                     setActiveTab(item.id);
                   });
@@ -238,12 +254,12 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             <button
               type="button"
               onClick={() => {
-                setEditingRecord(null);
-                setActiveTab(editingRecord && perms.submittedApplications ? 'submitted_applications' : 'dashboard');
+                setCorrectionRecord(null);
+                setActiveTab('dashboard');
               }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#BFDBFE] bg-white hover:bg-slate-50 text-xs font-semibold text-[#334155] whitespace-nowrap transition-colors shadow-2xs shrink-0"
             >
-              &larr; {editingRecord && perms.submittedApplications ? 'Back to Submitted Applications' : 'Back to Dashboard'}
+              &larr; Back to Dashboard
             </button>
           )}
         </nav>
@@ -251,8 +267,76 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
 
       {/* TAB CONTENT */}
 
-      {/* 1. MAIN DASHBOARD OVERVIEW TAB */}
-      {activeTab === 'dashboard' && (
+      {/* 1. MAIN DASHBOARD OVERVIEW TAB (or Dedicated Correction Mode inside Dashboard) */}
+      {activeTab === 'dashboard' && correctionRecord && perms.newEntry && (
+        <div className="space-y-4 animate-in fade-in">
+          <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-rose-600 text-white">
+                  Returned Application Correction Mode
+                </span>
+                <span className="font-mono text-xs font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-rose-200">
+                  {correctionRecord.application_ref || correctionRecord.id.slice(0, 8)}
+                </span>
+                <span className="font-mono text-xs font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-rose-200">
+                  Rev {correctionRecord.revision_number ?? 1}
+                </span>
+                <span className="text-xs font-semibold text-rose-950">
+                  {correctionRecord.category} &bull; {correctionRecord.sample_id || 'NA'} &bull; {correctionRecord.shift || 'General'}
+                </span>
+              </div>
+              <p className="text-xs text-rose-900">
+                Correct the highlighted parameters below and click <strong>Save Correction</strong> or <strong>Resubmit</strong>. Fresh New Entry remains separate.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-xl border border-rose-200 bg-white p-0.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setCorrectionEntryMode('single_sample')}
+                  className={`px-3 py-1.5 rounded-lg transition-colors ${
+                    correctionEntryMode === 'single_sample' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Single Sample Entry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCorrectionEntryMode('daily_sheet')}
+                  className={`px-3 py-1.5 rounded-lg transition-colors ${
+                    correctionEntryMode === 'daily_sheet' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Daily Excel Sheet
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCorrectionRecord(null)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-100 text-xs font-bold text-rose-950 transition-colors"
+              >
+                &larr; Back to Dashboard
+              </button>
+            </div>
+          </div>
+
+          <NewEntryForm
+            key={`correction-${correctionRecord.id}`}
+            user={user}
+            editRecord={correctionRecord}
+            entryMode={correctionEntryMode}
+            onEntryModeChange={setCorrectionEntryMode}
+            onCancelEdit={() => setCorrectionRecord(null)}
+            onRecordSaved={() => {
+              setCorrectionRecord(null);
+              fetchRecentSummary();
+            }}
+          />
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && !correctionRecord && (
         <div className="space-y-6 animate-in fade-in">
           {/* Welcome & Plant Status Banner (Clean Light White Card with Soft Accents) */}
           <div className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-6 sm:p-7 shadow-2xs">
@@ -357,6 +441,49 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
             </div>
           </div>
 
+          {/* Tester Returned & Submitted Applications Tracking (embedded in Dashboard — keeps 3 main tabs) */}
+          {user?.role === 'tester' && (
+            <div className="space-y-4">
+              {(approvalCounts?.returned_for_correction || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReturnedFocusTrigger((n) => n + 1)}
+                  className="w-full text-left rounded-2xl border border-rose-200 bg-rose-50 hover:bg-rose-100/80 transition-colors px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs cursor-pointer"
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-sm font-bold text-rose-950">
+                        Pending Corrections: {approvalCounts?.returned_for_correction} Returned Application
+                        {(approvalCounts?.returned_for_correction || 0) > 1 ? 's' : ''}
+                      </div>
+                      <p className="text-xs text-rose-800 mt-0.5">
+                        Click here to view returned applications, review Technical/QA Manager remarks, and open for correction &amp; resubmission.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold shrink-0">
+                    View Returned Applications &rarr;
+                  </span>
+                </button>
+              )}
+
+              <SubmittedApplicationsView
+                userId={userId}
+                returnedFocusTrigger={returnedFocusTrigger}
+                onCreateNewEntry={() => {
+                  setCorrectionRecord(null);
+                  setActiveTab('new_entry');
+                }}
+                onEditRecord={(rec) => {
+                  setCorrectionEntryMode('single_sample');
+                  setCorrectionRecord(rec);
+                }}
+                onCountsUpdated={setApprovalCounts}
+              />
+            </div>
+          )}
+
           {/* Recent Records */}
           <div className="w-full bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
@@ -439,23 +566,21 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
         </div>
       )}
 
-      {/* 2. NEW LABORATORY ENTRY VIEW (Accessible via Dashboard button for Tester only) */}
+      {/* 2. FRESH NEW LABORATORY ENTRY VIEW (Strictly isolated from Correction Mode) */}
       {activeTab === 'new_entry' && perms.newEntry && (
         <div className="space-y-4">
           <NewEntryForm
-            key={editingRecord?.id || 'new'}
+            key="fresh-new-entry"
             user={user}
-            editRecord={editingRecord}
+            editRecord={null}
             entryMode={entryMode}
             onEntryModeChange={onEntryModeChange}
             onCancelEdit={() => {
-              setEditingRecord(null);
-              setActiveTab(perms.submittedApplications ? 'submitted_applications' : 'dashboard');
+              setActiveTab('dashboard');
             }}
             onRecordSaved={() => {
-              setEditingRecord(null);
               fetchRecentSummary();
-              setActiveTab(perms.submittedApplications ? 'submitted_applications' : 'dashboard');
+              setActiveTab('dashboard');
             }}
           />
         </div>
@@ -471,7 +596,7 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
           onNavigateToNewEntry={
             perms.newEntry
               ? () => {
-                setEditingRecord(null);
+                setCorrectionRecord(null);
                 setActiveTab('new_entry');
               }
               : undefined
@@ -484,12 +609,13 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
         <SubmittedApplicationsView
           userId={userId}
           onCreateNewEntry={() => {
-            setEditingRecord(null);
+            setCorrectionRecord(null);
             setActiveTab('new_entry');
           }}
           onEditRecord={(rec) => {
-            setEditingRecord(rec);
-            setActiveTab('new_entry');
+            setCorrectionEntryMode('single_sample');
+            setCorrectionRecord(rec);
+            setActiveTab('dashboard');
           }}
           onCountsUpdated={setApprovalCounts}
         />

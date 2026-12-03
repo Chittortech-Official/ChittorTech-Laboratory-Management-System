@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { ApprovalAction, WorkflowStatus } from '@/types';
 import { validateWorkflowTransition } from '@/lib/laboratory/approvalWorkflow';
+import { validateAndBuildDefectDetails } from '@/lib/laboratory/defectTracking';
 
 function getSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -97,10 +98,23 @@ export async function POST(
       );
     }
 
+    const isReturnAction = action === 'tech_return' || action === 'qa_return';
+    let validatedDefects: any[] = [];
+    if (isReturnAction) {
+      const defectCheck = validateAndBuildDefectDetails(body?.defectDetails, existingRecord);
+      if (!defectCheck.valid) {
+        return NextResponse.json(
+          { success: false, code: 'INVALID_DEFECT_DETAILS', error: defectCheck.error },
+          { status: 400 }
+        );
+      }
+      validatedDefects = defectCheck.items;
+    }
+
     // 2. Execute atomic row-locked transition via PostgreSQL RPC
     //    (Validates actor identity/role/active status in user_role_assignments and writes
     //     both laboratory_approval_events and laboratory_audit_logs in the same transaction)
-    const { data: rpcResult, error: rpcError } = await supabase.rpc('ct_transition_lab_record_workflow', {
+    let { data: rpcResult, error: rpcError } = await supabase.rpc('ct_transition_lab_record_workflow', {
       p_record_id: id,
       p_action: action,
       p_actor_id: actorId,
@@ -110,7 +124,43 @@ export async function POST(
       p_expected_revision: expectedRevision,
       p_remarks: remarks,
       p_actor_email: actorEmail,
+      p_defect_details: validatedDefects.length > 0 ? validatedDefects : null,
     });
+
+    // Backward-compatible fallback ONLY when no structured defect details would be lost
+    const isMissing10ArgRpc =
+      Boolean(rpcError) &&
+      (rpcError?.code === 'PGRST202' ||
+        Boolean(rpcError?.message?.includes('p_defect_details')) ||
+        Boolean(rpcError?.message?.includes('ct_transition_lab_record_workflow')));
+
+    if (isMissing10ArgRpc && validatedDefects.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'STEP4_1_MIGRATION_REQUIRED',
+          error:
+            'Parameter-level defect tracking requires supabase/step4_1_defect_tracking_migration.sql to be applied first. Record status was not changed.',
+        },
+        { status: 503 }
+      );
+    }
+
+    if (isMissing10ArgRpc && validatedDefects.length === 0) {
+      const fallbackRes = await supabase.rpc('ct_transition_lab_record_workflow', {
+        p_record_id: id,
+        p_action: action,
+        p_actor_id: actorId,
+        p_actor_name: actorName,
+        p_actor_role: actorRole,
+        p_expected_status: expectedStatus,
+        p_expected_revision: expectedRevision,
+        p_remarks: remarks,
+        p_actor_email: actorEmail,
+      });
+      rpcResult = fallbackRes.data;
+      rpcError = fallbackRes.error;
+    }
 
     if (rpcError) {
       if (rpcError.code === 'PGRST202' || rpcError.message?.includes('ct_transition_lab_record_workflow')) {

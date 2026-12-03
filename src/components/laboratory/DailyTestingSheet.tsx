@@ -19,7 +19,7 @@ import {
   FileText,
   Printer,
 } from 'lucide-react';
-import { ChemicalParameterKey, MechanicalParameterKey, UserProfile } from '@/types';
+import { ChemicalParameterKey, DefectDetailItem, LaboratoryRecord, MechanicalParameterKey, UserProfile } from '@/types';
 import {
   CHEMICAL_PARAMETERS,
   DAILY_WORKBOOK_CATEGORIES,
@@ -42,6 +42,7 @@ import { broadcastWorkflowSync } from '@/lib/realtime/workflowSync';
 
 interface DailyTestingSheetProps {
   user: UserProfile | null;
+  correctionRecord?: LaboratoryRecord | null;
   onSaved?: () => void;
 }
 
@@ -116,11 +117,18 @@ function buildInitialMechGrid(): Record<string, MechColumnState> {
   return map;
 }
 
-export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSaved }) => {
+export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, correctionRecord, onSaved }) => {
   const { showSuccess, showError } = useConfirmationModal();
 
-  const [testDate, setTestDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
-  const [shift, setShift] = useState<string>('General');
+  const [testDate, setTestDate] = useState<string>(
+    () => correctionRecord?.test_date || new Date().toISOString().split('T')[0]
+  );
+  const [shift, setShift] = useState<string>(correctionRecord?.shift || 'General');
+  const [chemMetaByCat, setChemMetaByCat] = useState<Record<string, LaboratoryRecord>>({});
+  const [returnedChemList, setReturnedChemList] = useState<LaboratoryRecord[]>([]);
+  const [availableDrafts, setAvailableDrafts] = useState<LaboratoryRecord[]>([]);
+  const [activeDefectTip, setActiveDefectTip] = useState<DefectDetailItem | null>(null);
+  const loadReqIdRef = React.useRef(0);
   const [loadingDate, setLoadingDate] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [showReview, setShowReview] = useState<boolean>(false);
@@ -260,17 +268,17 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
 
   const userId = user?.id || '';
 
-  // Load existing data for selected date
-  const loadSheetForDate = async (targetDate: string) => {
+  // Load ONLY the exact returned record in Correction Mode, OR keep Fresh Entry clean (with optional Resume Draft)
+  const loadSheetForDate = async (targetDate: string, targetShift: string) => {
     if (!userId || !targetDate) return;
+    const reqId = ++loadReqIdRef.current;
     setLoadingDate(true);
     setError(null);
+    setActiveDefectTip(null);
     try {
-      const res = await fetch(`/api/daily-sheet?userId=${encodeURIComponent(userId)}&date=${encodeURIComponent(targetDate)}`);
-      const data = await res.json();
-
       const nextChem = buildInitialChemGrid();
       const nextMech = buildInitialMechGrid();
+      const nextMeta: Record<string, LaboratoryRecord> = {};
       const nextCoal: Record<CoalStreamKey, CoalColumnState> = {
         'Kiln Coal': emptyCoalCol(),
         'PC Coal': emptyCoalCol(),
@@ -278,73 +286,121 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
         'NPC Coal': emptyCoalCol(),
       };
 
-      if (res.ok && data.success) {
-        for (const r of data.chemical || []) {
-          if (nextChem[r.category]) {
-            nextChem[r.category] = {
-              sample_id: r.sample_id || nextChem[r.category].sample_id,
-              loi: r.loi !== null && r.loi !== undefined ? String(r.loi) : '',
-              ir: r.ir !== null && r.ir !== undefined ? String(r.ir) : '',
-              so3: r.so3 !== null && r.so3 !== undefined ? String(r.so3) : '',
-              silica: r.silica !== null && r.silica !== undefined ? String(r.silica) : '',
-              alumina: r.alumina !== null && r.alumina !== undefined ? String(r.alumina) : '',
-              iron: r.iron !== null && r.iron !== undefined ? String(r.iron) : '',
-              lime: r.lime !== null && r.lime !== undefined ? String(r.lime) : '',
-              magnesia: r.magnesia !== null && r.magnesia !== undefined ? String(r.magnesia) : '',
-              k2o: r.k2o !== null && r.k2o !== undefined ? String(r.k2o) : '',
-              na2o: r.na2o !== null && r.na2o !== undefined ? String(r.na2o) : '',
-              chloride: r.chloride !== null && r.chloride !== undefined ? String(r.chloride) : '',
-              free_lime: r.free_lime !== null && r.free_lime !== undefined ? String(r.free_lime) : '',
-            };
+      if (correctionRecord) {
+        // Correction Mode: load ONLY the exact authorized record by its unique ID
+        let targetRec: LaboratoryRecord = correctionRecord;
+        try {
+          const res = await fetch(`/api/approvals?recordId=${encodeURIComponent(correctionRecord.id)}`, {
+            cache: 'no-store',
+          });
+          if (reqId !== loadReqIdRef.current) return;
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.success && data.record) {
+              targetRec = data.record;
+            }
           }
+        } catch {
+          // Fallback to passed correctionRecord prop
         }
+        if (reqId !== loadReqIdRef.current) return;
 
-        for (const m of data.mechanical || []) {
-          if (nextMech[m.category]) {
-            nextMech[m.category] = {
-              residue_45: m.residue_45 !== null && m.residue_45 !== undefined ? String(m.residue_45) : '',
-              residue_90: m.residue_90 !== null && m.residue_90 !== undefined ? String(m.residue_90) : '',
-              residue_212: m.residue_212 !== null && m.residue_212 !== undefined ? String(m.residue_212) : '',
-              nc_pct: m.nc_pct !== null && m.nc_pct !== undefined ? String(m.nc_pct) : '',
-              blaine_m2_kg: m.blaine_m2_kg !== null && m.blaine_m2_kg !== undefined ? String(m.blaine_m2_kg) : '',
-              ist_min: m.ist_min !== null && m.ist_min !== undefined ? String(m.ist_min) : '',
-              fst_min: m.fst_min !== null && m.fst_min !== undefined ? String(m.fst_min) : '',
-              soundness_le_chat: m.soundness_le_chat !== null && m.soundness_le_chat !== undefined ? String(m.soundness_le_chat) : '',
-              soundness_autoclv: m.soundness_autoclv !== null && m.soundness_autoclv !== undefined ? String(m.soundness_autoclv) : '',
-              cs_1d: m.cs_1d !== null && m.cs_1d !== undefined ? String(m.cs_1d) : '',
-              cs_3d: m.cs_3d !== null && m.cs_3d !== undefined ? String(m.cs_3d) : '',
-              cs_7d: m.cs_7d !== null && m.cs_7d !== undefined ? String(m.cs_7d) : '',
-              cs_28d: m.cs_28d !== null && m.cs_28d !== undefined ? String(m.cs_28d) : '',
-            };
-          }
+        setAvailableDrafts([]);
+        setReturnedChemList(targetRec.workflow_status === 'returned_for_correction' ? [targetRec] : []);
+        if (nextChem[targetRec.category]) {
+          nextMeta[targetRec.category] = targetRec;
+          nextChem[targetRec.category] = {
+            sample_id: targetRec.sample_id || nextChem[targetRec.category].sample_id,
+            loi: targetRec.loi !== null && targetRec.loi !== undefined ? String(targetRec.loi) : '',
+            ir: targetRec.ir !== null && targetRec.ir !== undefined ? String(targetRec.ir) : '',
+            so3: targetRec.so3 !== null && targetRec.so3 !== undefined ? String(targetRec.so3) : '',
+            silica: targetRec.silica !== null && targetRec.silica !== undefined ? String(targetRec.silica) : '',
+            alumina: targetRec.alumina !== null && targetRec.alumina !== undefined ? String(targetRec.alumina) : '',
+            iron: targetRec.iron !== null && targetRec.iron !== undefined ? String(targetRec.iron) : '',
+            lime: targetRec.lime !== null && targetRec.lime !== undefined ? String(targetRec.lime) : '',
+            magnesia: targetRec.magnesia !== null && targetRec.magnesia !== undefined ? String(targetRec.magnesia) : '',
+            k2o: targetRec.k2o !== null && targetRec.k2o !== undefined ? String(targetRec.k2o) : '',
+            na2o: targetRec.na2o !== null && targetRec.na2o !== undefined ? String(targetRec.na2o) : '',
+            chloride: targetRec.chloride !== null && targetRec.chloride !== undefined ? String(targetRec.chloride) : '',
+            free_lime: targetRec.free_lime !== null && targetRec.free_lime !== undefined ? String(targetRec.free_lime) : '',
+          };
         }
-
-        for (const c of data.coal || []) {
-          if (c.coal_stream in nextCoal) {
-            const k = c.coal_stream as CoalStreamKey;
-            nextCoal[k] = {
-              im_pct: c.im_pct !== null && c.im_pct !== undefined ? String(c.im_pct) : '',
-              vm_pct: c.vm_pct !== null && c.vm_pct !== undefined ? String(c.vm_pct) : '',
-              ash_pct: c.ash_pct !== null && c.ash_pct !== undefined ? String(c.ash_pct) : '',
-              gcv: c.gcv !== null && c.gcv !== undefined ? String(c.gcv) : '',
-            };
-          }
-        }
+        setChemMetaByCat(nextMeta);
+        setChemGrid(nextChem);
+        setMechGrid(nextMech);
+        setCoalGrid(nextCoal);
+        return;
       }
 
+      // Fresh Entry Mode: NEVER auto-populate returned, pending, finalized, or legacy records.
+      // Check only for unsubmitted drafts to offer an explicit "Resume Draft" button.
+      setReturnedChemList([]);
+      setChemMetaByCat(nextMeta);
       setChemGrid(nextChem);
       setMechGrid(nextMech);
       setCoalGrid(nextCoal);
+
+      const res = await fetch(
+        `/api/daily-sheet?userId=${encodeURIComponent(userId)}&date=${encodeURIComponent(targetDate)}&shift=${encodeURIComponent(targetShift)}`,
+        { cache: 'no-store' }
+      );
+      if (reqId !== loadReqIdRef.current) return;
+      const data = await res.json();
+      if (reqId !== loadReqIdRef.current) return;
+
+      if (res.ok && data.success) {
+        const chemRows: LaboratoryRecord[] = data.chemical || [];
+        setAvailableDrafts(chemRows.filter((r) => r.workflow_status === 'draft'));
+      } else {
+        setAvailableDrafts([]);
+      }
     } catch (err) {
-      console.warn('Could not load daily sheet:', err);
+      if (reqId === loadReqIdRef.current) {
+        console.warn('Could not load daily sheet:', err);
+      }
     } finally {
-      setLoadingDate(false);
+      if (reqId === loadReqIdRef.current) {
+        setLoadingDate(false);
+      }
     }
   };
 
+  const handleResumeDrafts = () => {
+    if (correctionRecord || availableDrafts.length === 0) return;
+    setChemMetaByCat((prev) => {
+      const next = { ...prev };
+      for (const r of availableDrafts) {
+        next[r.category] = r;
+      }
+      return next;
+    });
+    setChemGrid((prev) => {
+      const next = { ...prev };
+      for (const r of availableDrafts) {
+        if (!next[r.category]) continue;
+        next[r.category] = {
+          sample_id: r.sample_id || next[r.category].sample_id,
+          loi: r.loi !== null && r.loi !== undefined ? String(r.loi) : '',
+          ir: r.ir !== null && r.ir !== undefined ? String(r.ir) : '',
+          so3: r.so3 !== null && r.so3 !== undefined ? String(r.so3) : '',
+          silica: r.silica !== null && r.silica !== undefined ? String(r.silica) : '',
+          alumina: r.alumina !== null && r.alumina !== undefined ? String(r.alumina) : '',
+          iron: r.iron !== null && r.iron !== undefined ? String(r.iron) : '',
+          lime: r.lime !== null && r.lime !== undefined ? String(r.lime) : '',
+          magnesia: r.magnesia !== null && r.magnesia !== undefined ? String(r.magnesia) : '',
+          k2o: r.k2o !== null && r.k2o !== undefined ? String(r.k2o) : '',
+          na2o: r.na2o !== null && r.na2o !== undefined ? String(r.na2o) : '',
+          chloride: r.chloride !== null && r.chloride !== undefined ? String(r.chloride) : '',
+          free_lime: r.free_lime !== null && r.free_lime !== undefined ? String(r.free_lime) : '',
+        };
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
-    loadSheetForDate(testDate);
-  }, [userId, testDate]);
+    loadSheetForDate(testDate, shift);
+  }, [userId, testDate, shift, correctionRecord?.id]);
 
   const handleChemChange = (dbCat: string, field: keyof ChemColumnState, raw: string, decimals?: number) => {
     if (field === 'ir' && IR_DISABLED_CATEGORIES.has(dbCat)) return;
@@ -531,8 +587,18 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
   const preparedSummary = useMemo(() => {
     const chemEntries = DAILY_WORKBOOK_CATEGORIES.filter((cat) => {
       const col = chemGrid[cat.dbValue];
+      const meta = chemMetaByCat[cat.dbValue];
+      const isLockedOrReview =
+        meta &&
+        (meta.is_locked ||
+          meta.workflow_status === 'finalized' ||
+          meta.workflow_status === 'pending_technical_review' ||
+          meta.workflow_status === 'pending_qa_approval' ||
+          meta.workflow_status === 'legacy');
+      if (isLockedOrReview) return false;
       return CHEMICAL_PARAMETERS.some((p) => col[p.key].trim() !== '');
     }).map((cat) => ({
+      record_id: chemMetaByCat[cat.dbValue]?.id,
       category: cat.dbValue,
       sheetLabel: cat.sheetLabel,
       ...chemGrid[cat.dbValue],
@@ -742,8 +808,9 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
               <input
                 type="date"
                 value={testDate}
+                disabled={Boolean(correctionRecord)}
                 onChange={(e) => setTestDate(e.target.value)}
-                className="h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -756,8 +823,9 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
               <Clock className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
               <select
                 value={shift}
+                disabled={Boolean(correctionRecord)}
                 onChange={(e) => setShift(e.target.value)}
-                className="h-10 pl-9 pr-6 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="h-10 pl-9 pr-6 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-600 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {LAB_SHIFTS.map((s) => (
                   <option key={s} value={s}>
@@ -767,6 +835,17 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
               </select>
             </div>
           </div>
+
+          {!correctionRecord && availableDrafts.length > 0 && (
+            <button
+              type="button"
+              onClick={handleResumeDrafts}
+              className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-900 transition-colors"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Resume Draft ({availableDrafts.length})
+            </button>
+          )}
 
           {loadingDate && (
             <span className="inline-flex items-center gap-1.5 text-xs text-blue-600 font-semibold mt-4">
@@ -802,6 +881,78 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
           <span>{error}</span>
         </div>
       )}
+
+      {/* RETURNED FOR CORRECTION BANNER (Daily Sheet Correction Mode) */}
+      {(() => {
+        const returnedRecords = returnedChemList;
+        if (returnedRecords.length === 0) return null;
+        return (
+          <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 space-y-2.5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-950 font-bold text-xs">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  Returned for Correction ({returnedRecords.length} Stream{returnedRecords.length > 1 ? 's' : ''} on{' '}
+                  {formatDateDDMMYYYY(testDate)} &bull; {shift})
+                </span>
+              </div>
+              <span className="text-[11px] text-rose-700 font-medium">
+                Defective cells are highlighted in red below. Click or hover a red cell for instructions.
+              </span>
+            </div>
+            <div className="space-y-2">
+              {returnedRecords.map((rec) => (
+                <div key={rec.id} className="rounded-xl bg-white border border-rose-200 p-3 text-xs space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-blue-700">{rec.application_ref || rec.id.slice(0, 8)}</span>
+                      <span className="font-bold text-slate-900">{rec.category}</span>
+                      <span className="font-mono text-slate-600">Sample: {rec.sample_id || 'NA'}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-bold">
+                        Rev {rec.revision_number ?? 1}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Returned by <strong>{rec.returned_by_name || 'Reviewer'}</strong> (
+                      {rec.returned_by_role === 'qa_manager' ? 'QA Manager' : 'Technical Manager'})
+                      {rec.returned_at ? ` • ${new Date(rec.returned_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+                    </div>
+                  </div>
+                  {rec.return_remarks && (
+                    <div className="text-rose-900 bg-rose-50/70 px-2.5 py-1.5 rounded-lg border border-rose-100">
+                      <strong>General Remarks:</strong> {rec.return_remarks}
+                    </div>
+                  )}
+                  {Array.isArray(rec.defect_details) && rec.defect_details.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {rec.defect_details.map((d, idx) => (
+                        <span
+                          key={`${rec.id}-def-${idx}`}
+                          className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-900 border border-rose-200 text-[11px]"
+                        >
+                          <strong>{d.label}</strong> (Orig: {d.original_value ?? '—'} {d.unit}): {d.remark}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {activeDefectTip && (
+              <div className="rounded-xl bg-rose-900 text-white px-3 py-2 text-xs flex items-center justify-between gap-2">
+                <span>
+                  <strong>{activeDefectTip.label}</strong> ({activeDefectTip.category}) &bull; Original:{' '}
+                  <span className="font-mono">{activeDefectTip.original_value ?? '—'} {activeDefectTip.unit}</span> &rarr;{' '}
+                  {activeDefectTip.remark}
+                </span>
+                <button type="button" onClick={() => setActiveDefectTip(null)} className="text-rose-200 hover:text-white font-bold">
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* SECTION 1: CHEMICAL ANALYSIS (19 CATEGORIES SINGLE-PAGE MATRIX)        */}
@@ -865,24 +1016,51 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
                   </td>
                   {DAILY_WORKBOOK_CATEGORIES.map((cat, colIdx) => {
                     const isIrDisabled = p.key === 'ir' && IR_DISABLED_CATEGORIES.has(cat.dbValue);
+                    const meta = chemMetaByCat[cat.dbValue];
+                    const wf = meta?.workflow_status;
+                    const isColLocked =
+                      Boolean(meta?.is_locked) ||
+                      wf === 'finalized' ||
+                      wf === 'pending_technical_review' ||
+                      wf === 'pending_qa_approval' ||
+                      wf === 'legacy';
+                    const defect =
+                      wf === 'returned_for_correction' && Array.isArray(meta?.defect_details)
+                        ? meta.defect_details.find((d) => d.parameter === p.key && d.section === 'chemical')
+                        : undefined;
                     return (
                       <td key={cat.dbValue} className="p-1 border-r border-slate-200">
                         <input
                           ref={registerCell('chem', pIdx + 1, colIdx)}
                           type="text"
                           inputMode="decimal"
-                          disabled={isIrDisabled}
-                          tabIndex={isIrDisabled ? -1 : 0}
+                          disabled={isIrDisabled || isColLocked}
+                          tabIndex={isIrDisabled || isColLocked ? -1 : 0}
                           value={isIrDisabled ? '' : chemGrid[cat.dbValue][p.key]}
                           placeholder={isIrDisabled ? '—' : undefined}
-                          title={isIrDisabled ? 'IR % not applicable for this stream' : undefined}
+                          title={
+                            defect
+                              ? `DEFECT (${defect.label}): ${defect.remark} [Original: ${defect.original_value ?? '—'} ${defect.unit}]`
+                              : isColLocked
+                                ? `Locked (${wf})`
+                                : isIrDisabled
+                                  ? 'IR % not applicable for this stream'
+                                  : undefined
+                          }
                           onChange={(e) => handleChemChange(cat.dbValue, p.key, e.target.value, p.decimals)}
-                          onFocus={(e) => e.currentTarget.select()}
+                          onFocus={(e) => {
+                            e.currentTarget.select();
+                            if (defect) setActiveDefectTip(defect);
+                          }}
                           onKeyDown={(e) => handleGridKeyDown(e, 'chem', pIdx + 1, colIdx)}
                           className={`w-full h-7 px-1.5 font-mono text-[11px] font-semibold border rounded focus:outline-none ${
                             isIrDisabled
                               ? 'bg-slate-100 border-slate-200 text-slate-400 text-center cursor-not-allowed'
-                              : 'bg-white border-slate-200 text-right text-slate-900 focus:border-blue-600 focus:bg-blue-50/30 focus:ring-2 focus:ring-blue-500/30'
+                              : isColLocked
+                                ? 'bg-slate-100 border-slate-200 text-slate-500 text-right cursor-not-allowed'
+                                : defect
+                                  ? 'bg-rose-50 border-rose-500 text-right text-rose-950 ring-1 ring-rose-300 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/40'
+                                  : 'bg-white border-slate-200 text-right text-slate-900 focus:border-blue-600 focus:bg-blue-50/30 focus:ring-2 focus:ring-blue-500/30'
                           }`}
                         />
                       </td>
@@ -1295,23 +1473,26 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
                           </thead>
                           <tbody className="divide-y divide-slate-100 font-mono">
                             {preparedSummary.coalEntries.map((c) => {
-                              const row = coalGrid[c.stream as CoalStreamKey];
                               const calcKey =
-                                c.stream === 'Kiln Coal'
+                                c.coal_stream === 'Kiln Coal'
                                   ? 'kiln'
-                                  : c.stream === 'PC Coal'
+                                  : c.coal_stream === 'PC Coal'
                                     ? 'pc'
-                                    : c.stream === 'NKiln Coal'
-                                      ? 'nKiln'
-                                      : 'nPc';
+                                    : c.coal_stream === 'MIXED'
+                                      ? 'mixed'
+                                      : c.coal_stream === 'NKiln Coal'
+                                        ? 'nKiln'
+                                        : c.coal_stream === 'NMIXED'
+                                          ? 'nMixed'
+                                          : 'nPc';
                               const calc = coalCalculated[calcKey];
                               return (
-                                <tr key={c.stream} className="odd:bg-white even:bg-slate-50/50">
-                                  <td className="py-1.5 px-2.5 font-sans font-bold text-slate-900">{c.stream}</td>
-                                  <td className="py-1.5 px-2 text-right">{row?.im_pct || '-'}</td>
-                                  <td className="py-1.5 px-2 text-right">{row?.vm_pct || '-'}</td>
-                                  <td className="py-1.5 px-2 text-right">{row?.ash_pct || '-'}</td>
-                                  <td className="py-1.5 px-2 text-right">{row?.gcv || '-'}</td>
+                                <tr key={c.coal_stream} className="odd:bg-white even:bg-slate-50/50">
+                                  <td className="py-1.5 px-2.5 font-sans font-bold text-slate-900">{c.coal_stream}</td>
+                                  <td className="py-1.5 px-2 text-right">{c.im_pct ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{c.vm_pct ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{c.ash_pct ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{c.gcv ?? '-'}</td>
                                   <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.fc ?? '-'}</td>
                                   <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.uhv ?? '-'}</td>
                                 </tr>
@@ -1404,7 +1585,9 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-800 bg-slate-200 hover:bg-slate-300 rounded-xl disabled:opacity-50"
               >
                 {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>Save as Draft</span>
+                <span>
+                  {correctionRecord?.workflow_status === 'returned_for_correction' ? 'Save Correction' : 'Save as Draft'}
+                </span>
               </button>
               <button
                 type="button"
@@ -1413,7 +1596,13 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
                 className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50"
               >
                 {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                <span>{isSaving ? 'Submitting...' : 'Submit for Technical Review'}</span>
+                <span>
+                  {isSaving
+                    ? 'Submitting...'
+                    : correctionRecord?.workflow_status === 'returned_for_correction'
+                      ? 'Resubmit for Technical Review'
+                      : 'Submit for Technical Review'}
+                </span>
               </button>
             </div>
           </div>

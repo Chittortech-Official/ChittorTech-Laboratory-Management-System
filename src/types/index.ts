@@ -59,6 +59,20 @@ export type ApprovalAction =
   | 'qa_approve'
   | 'qa_return';
 
+export interface DefectDetailItem {
+  parameter: string;
+  label: string;
+  unit: string;
+  section: 'chemical' | 'mechanical' | 'coal';
+  category: string;
+  record_id: string;
+  original_value: number | string | null;
+  remark: string;
+  is_calculated?: boolean;
+  revision_number: number;
+  return_event_id?: string | null;
+}
+
 export interface ApprovalEvent {
   id: string;
   record_id: string;
@@ -82,6 +96,7 @@ export interface ApprovalEvent {
   previous_status?: string | null;
   new_status: string;
   remarks?: string | null;
+  defect_details?: DefectDetailItem[] | null;
   snapshot?: Record<string, any> | null;
   created_at: string;
 }
@@ -156,6 +171,7 @@ export interface LaboratoryRecord {
   returned_by_role?: string | null;
   returned_at?: string | null;
   return_remarks?: string | null;
+  defect_details?: DefectDetailItem[] | null;
   finalized_at?: string | null;
   is_locked?: boolean;
   // Bench Data Result Entry linkage

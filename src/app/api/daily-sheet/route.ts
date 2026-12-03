@@ -35,6 +35,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
+    const shift = searchParams.get('shift');
 
     if (!date) {
       return NextResponse.json({ success: false, error: 'date is required' }, { status: 400 });
@@ -48,6 +49,10 @@ export async function GET(request: Request) {
     let chemQuery = supabase.from('laboratory_records').select('*').eq('test_date', date);
     let mechQuery = supabase.from('mechanical_test_records').select('*').eq('test_date', date);
     let coalQuery = supabase.from('coal_test_records').select('*').eq('test_date', date);
+
+    if (shift) {
+      chemQuery = chemQuery.eq('shift', shift);
+    }
 
     if (scopedUserId) {
       chemQuery = chemQuery.eq('user_id', scopedUserId);
@@ -151,24 +156,45 @@ export async function POST(request: Request) {
         lv: bogue.lv,
       };
 
-      // Check if non-deleted record already exists for (user_id, test_date, category)
-      const { data: existingList } = await supabase
-        .from('laboratory_records')
-        .select('*')
-        .eq('user_id', user_id)
-        .eq('test_date', test_date)
-        .eq('category', entry.category);
-
-      const existing = (existingList || []).find((r: any) => r.is_deleted !== true);
+      let existing: any = null;
+      if (entry.record_id && typeof entry.record_id === 'string') {
+        const { data: byId } = await supabase
+          .from('laboratory_records')
+          .select('*')
+          .eq('id', entry.record_id)
+          .eq('user_id', user_id);
+        existing = (byId || []).find((r: any) => r.is_deleted !== true) || null;
+      } else {
+        const { data: byComposite } = await supabase
+          .from('laboratory_records')
+          .select('*')
+          .eq('user_id', user_id)
+          .eq('test_date', test_date)
+          .eq('shift', shift)
+          .eq('category', entry.category);
+        const nonDeleted = (byComposite || []).filter((r: any) => r.is_deleted !== true);
+        const incomingSampleId = String(entry.sample_id || 'NA').trim();
+        existing =
+          nonDeleted.find((r: any) => String(r.sample_id || 'NA').trim() === incomingSampleId) ||
+          (incomingSampleId === 'NA' ? nonDeleted[0] : null) ||
+          null;
+      }
 
       if (existing) {
+        const prevStatus = normalizeWorkflowStatus(existing);
+        if (!entry.record_id && prevStatus === 'returned_for_correction') {
+          const refLabel = existing.application_ref || existing.id.slice(0, 8);
+          warnings.push(
+            `${entry.category}: Returned application ${refLabel} already exists for sample "${basePayload.sample_id}". Open it from Dashboard > Pending Corrections to correct & resubmit, or use a different Sample ID.`
+          );
+          continue;
+        }
         const perm = canEditOrDeleteLabRecord(existing, user_id, auth.role, 'edit');
         if (!perm.allowed) {
           warnings.push(`${entry.category}: ${perm.error}`);
           continue;
         }
 
-        const prevStatus = normalizeWorkflowStatus(existing);
         const prevRev = Number(existing.revision_number ?? 1);
         const isResubmit = prevStatus === 'returned_for_correction' && isSubmitting;
         const nextRev = isResubmit ? prevRev + 1 : prevRev;
@@ -185,6 +211,7 @@ export async function POST(request: Request) {
                 submitted_by_id: user_id,
                 submitted_by_name: changed_by_name,
                 submitted_at: nowIso,
+                ...(isResubmit ? { defect_details: null } : {}),
                 tech_approved_revision: null,
                 qa_approved_revision: null,
               }
@@ -201,7 +228,17 @@ export async function POST(request: Request) {
           .select()
           .single();
 
-        if (error && error.code === '42703') {
+        if (error && (error.code === '42703' || error.code === 'PGRST204') && error.message?.includes('defect_details')) {
+          const { defect_details: _ignoredDefect, ...withoutDefectDetails } = updatePayload as Record<string, any>;
+          const retryDefect = await supabase
+            .from('laboratory_records')
+            .update(withoutDefectDetails)
+            .eq('id', existing.id)
+            .select()
+            .single();
+          data = retryDefect.data;
+          error = retryDefect.error;
+        } else if (error && error.code === '42703') {
           const retry = await supabase
             .from('laboratory_records')
             .update(basePayload)

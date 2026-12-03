@@ -24,6 +24,7 @@ interface SubmittedApplicationsViewProps {
   onCreateNewEntry: () => void;
   onEditRecord: (record: LaboratoryRecord) => void;
   onCountsUpdated?: (counts: ApprovalCounts) => void;
+  returnedFocusTrigger?: number;
 }
 
 type TesterFilter =
@@ -55,7 +56,9 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   onCreateNewEntry,
   onEditRecord,
   onCountsUpdated,
+  returnedFocusTrigger,
 }) => {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [records, setRecords] = useState<LaboratoryRecordWithHistory[]>([]);
   const [counts, setCounts] = useState<ApprovalCounts>({
     draft: 0,
@@ -74,6 +77,13 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<LaboratoryRecord | null>(null);
+
+  useEffect(() => {
+    if (returnedFocusTrigger && returnedFocusTrigger > 0) {
+      setFilter('returned_for_correction');
+      containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [returnedFocusTrigger]);
 
   const loadApplications = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -125,7 +135,7 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
   ];
 
   return (
-    <div className="space-y-6 animate-in fade-in">
+    <div ref={containerRef} className="space-y-6 animate-in fade-in">
       {/* Header Banner */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
@@ -275,7 +285,14 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900">{rec.sample_id || 'Sample-1'}</div>
-                        <div className="text-[11px] text-slate-500">{rec.category}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {rec.category} &bull; {rec.shift || 'General'}
+                        </div>
+                        {isReturned && rec.return_remarks && (
+                          <div className="text-[11px] text-rose-700 font-medium truncate max-w-[200px] mt-0.5" title={rec.return_remarks}>
+                            &ldquo;{rec.return_remarks}&rdquo;
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="font-medium text-slate-800">{formatDateDDMMYYYY(rec.test_date)}</div>

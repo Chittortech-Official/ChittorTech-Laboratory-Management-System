@@ -62,8 +62,13 @@ function normalizeHeader(str: string): string {
 function matchParameterKey(rawHeader: string): ChemicalParameterKey | null {
   const norm = normalizeHeader(rawHeader);
   for (const [key, aliases] of Object.entries(PARAMETER_ALIASES)) {
+    if (aliases.includes(norm)) {
+      return key as ChemicalParameterKey;
+    }
+  }
+  for (const [key, aliases] of Object.entries(PARAMETER_ALIASES)) {
     for (const alias of aliases) {
-      if (norm === alias || norm.startsWith(`${alias} `) || norm.endsWith(` ${alias}`)) {
+      if (norm.startsWith(`${alias} `) || norm.endsWith(` ${alias}`)) {
         return key as ChemicalParameterKey;
       }
     }

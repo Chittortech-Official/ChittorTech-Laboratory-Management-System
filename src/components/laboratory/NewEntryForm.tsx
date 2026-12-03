@@ -493,7 +493,7 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({
   return (
     <div className="space-y-4">
       {entryMode === 'daily_sheet' ? (
-        <DailyTestingSheet user={user} onSaved={() => onRecordSaved({} as LaboratoryRecord)} />
+        <DailyTestingSheet user={user} correctionRecord={editRecord} onSaved={() => onRecordSaved({} as LaboratoryRecord)} />
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-7 shadow-subtle space-y-6">
       {/* Header Banner */}
@@ -525,6 +525,47 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({
           </div>
         </div>
       </div>
+
+      {editRecord?.workflow_status === 'returned_for_correction' && (
+        <div className="rounded-xl border-2 border-rose-300 bg-rose-50 p-4 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-rose-950">
+              <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+              <span>Returned for Correction</span>
+              <span className="font-mono text-blue-700 bg-white px-2 py-0.5 rounded border border-rose-200">
+                {editRecord.application_ref || editRecord.id.slice(0, 8)}
+              </span>
+              <span className="font-mono bg-white px-2 py-0.5 rounded border border-rose-200">
+                Rev {editRecord.revision_number ?? 1}
+              </span>
+            </div>
+            <div className="text-[11px] text-rose-800">
+              Returned by <strong>{editRecord.returned_by_name || 'Reviewer'}</strong> (
+              {editRecord.returned_by_role === 'qa_manager' ? 'QA Manager' : 'Technical Manager'})
+              {editRecord.returned_at
+                ? ` • ${new Date(editRecord.returned_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`
+                : ''}
+            </div>
+          </div>
+          {editRecord.return_remarks && (
+            <div className="rounded-lg bg-white border border-rose-200 px-3 py-2 text-rose-950">
+              <strong>Reviewer Remarks:</strong> {editRecord.return_remarks}
+            </div>
+          )}
+          {Array.isArray(editRecord.defect_details) && editRecord.defect_details.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {editRecord.defect_details.map((d, idx) => (
+                <span
+                  key={`${d.section}-${d.parameter}-${idx}`}
+                  className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-900 border border-rose-200 text-[11px]"
+                >
+                  <strong>{d.label}</strong> (Orig: {d.original_value ?? '—'} {d.unit}): {d.remark}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 animate-fadeIn">
@@ -837,17 +878,28 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {CHEMICAL_PARAMETERS.map((param, index) => (
+            {CHEMICAL_PARAMETERS.map((param, index) => {
+              const defect =
+                editRecord?.workflow_status === 'returned_for_correction' && Array.isArray(editRecord.defect_details)
+                  ? editRecord.defect_details.find((d) => d.parameter === param.key && d.section === 'chemical')
+                  : undefined;
+              return (
               <div
                 key={param.key}
-                className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 hover:border-slate-300 transition-colors"
+                className={`rounded-lg border p-3 transition-colors ${
+                  defect
+                    ? 'border-rose-400 bg-rose-50/70 ring-1 ring-rose-300'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
+                }`}
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center gap-1.5">
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 text-[10px] font-bold text-blue-700">
+                    <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                      defect ? 'bg-rose-600 text-white' : 'bg-blue-100 text-blue-700'
+                    }`}>
                       {index + 1}
                     </span>
-                    <span className="text-xs font-bold text-slate-800">{param.label}</span>
+                    <span className={`text-xs font-bold ${defect ? 'text-rose-950' : 'text-slate-800'}`}>{param.label}</span>
                   </div>
                   <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-mono font-bold text-slate-600 border border-slate-200">
                     {param.formula}
@@ -865,15 +917,48 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({
                     onChange={(e) => handleFieldChange(param.key, e.target.value)}
                     onKeyDown={(e) => handleParamKeyDown(e, param.key, index)}
                     placeholder={param.key === 'chloride' ? 'e.g. 0.0150' : 'e.g. 1.50'}
-                    className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-colors"
+                    className={`block w-full rounded-md border px-3 py-2 text-sm font-semibold font-mono text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:outline-none transition-colors ${
+                      defect
+                        ? 'border-rose-500 bg-white focus:border-rose-600 focus:ring-rose-500/25'
+                        : 'border-slate-300 bg-white focus:border-blue-600 focus:ring-blue-600/15'
+                    }`}
                   />
                   <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-xs font-semibold text-slate-400">
                     {param.unit}
                   </span>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">{param.description}</p>
+                {defect ? (
+                  <div className="mt-1.5 rounded bg-white/90 border border-rose-200 px-2 py-1 text-[10px] text-rose-900 space-y-0.5">
+                    <div>
+                      <strong>Original:</strong> <span className="font-mono">{defect.original_value ?? '—'} {defect.unit}</span>
+                      {' • '}
+                      <strong>Corrected:</strong>{' '}
+                      {(() => {
+                        const curr = values[param.key];
+                        const isSame =
+                          curr === '' ||
+                          (defect.original_value !== null &&
+                            defect.original_value !== undefined &&
+                            Number(curr) === Number(defect.original_value));
+                        return isSame ? (
+                          <span className="font-mono text-amber-700">Pending edit</span>
+                        ) : (
+                          <span className="font-mono font-bold text-emerald-700">
+                            {curr} {param.unit}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <div>
+                      <strong>Correction:</strong> {defect.remark}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">{param.description}</p>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

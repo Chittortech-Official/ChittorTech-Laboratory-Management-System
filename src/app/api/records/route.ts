@@ -517,6 +517,7 @@ export async function PUT(request: Request) {
         submitted_at: nowIso,
         ...(isResubmit
           ? {
+            defect_details: null,
             tech_reviewed_by_id: null,
             tech_reviewed_by_name: null,
             tech_reviewed_at: null,
@@ -559,7 +560,20 @@ export async function PUT(request: Request) {
       .select()
       .maybeSingle();
 
-    if (error && (error.code === '42703' || error.message?.includes('k2o') || error.message?.includes('na2o') || error.message?.includes('free_lime'))) {
+    if (error && (error.code === '42703' || error.code === 'PGRST204') && error.message?.includes('defect_details')) {
+      const { defect_details: _ignoredDefect, ...withoutDefectDetails } = fullUpdatePayload as Record<string, any>;
+      const retryDefect = await supabase
+        .from('laboratory_records')
+        .update(withoutDefectDetails)
+        .eq('id', id)
+        .eq('user_id', actorId)
+        .eq('is_locked', false)
+        .in('workflow_status', ['draft', 'returned_for_correction'])
+        .select()
+        .maybeSingle();
+      data = retryDefect.data;
+      error = retryDefect.error;
+    } else if (error && (error.code === '42703' || error.message?.includes('k2o') || error.message?.includes('na2o') || error.message?.includes('free_lime'))) {
       const retry = await supabase
         .from('laboratory_records')
         .update(baseUpdate)

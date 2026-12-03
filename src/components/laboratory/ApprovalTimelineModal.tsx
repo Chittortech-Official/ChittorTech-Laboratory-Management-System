@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { ApprovalAction, ApprovalEvent, LabRole, LaboratoryRecord } from '@/types';
 import { CHEMICAL_PARAMETERS } from '@/lib/laboratory/constants';
+import {
+  DEFECT_PARAMETER_CATALOG,
+  buildRevisionComparisons,
+  extractAuthoritativeParameterValue,
+} from '@/lib/laboratory/defectTracking';
 import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory/approvalWorkflow';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { calculateBoguePhases } from '@/lib/laboratory/bogueEngine';
@@ -104,6 +109,10 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
   const [events, setEvents] = useState<ApprovalEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [remarks, setRemarks] = useState('');
+  const [selectedDefects, setSelectedDefects] = useState<
+    Array<{ parameter: string; section: 'chemical' | 'mechanical' | 'coal'; label: string; unit: string; isCalculated: boolean; remark: string }>
+  >([]);
+  const [showDefectPicker, setShowDefectPicker] = useState(false);
   const [processingAction, setProcessingAction] = useState<ApprovalAction | null>(null);
   const inFlightRef = useRef(false);
   const [expandedSnapshotId, setExpandedSnapshotId] = useState<string | null>(null);
@@ -170,6 +179,17 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
       return;
     }
 
+    if (isReturn && selectedDefects.length > 0) {
+      const missingInstruction = selectedDefects.find((d) => d.remark.trim().length < 3);
+      if (missingInstruction) {
+        showError({
+          title: 'Parameter Instruction Required',
+          message: `Please enter a correction instruction (at least 3 characters) for "${missingInstruction.label}".`,
+        });
+        return;
+      }
+    }
+
     const actionLabels: Record<ApprovalAction, { title: string; msg: string; successMsg: string }> = {
       submit: {
         title: 'Submit for Technical Review?',
@@ -221,6 +241,15 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
           expectedStatus: wfStatus,
           expectedRevision: revision,
           remarks: remarks.trim() || undefined,
+          ...(pendingConfirm.isReturn && selectedDefects.length > 0
+            ? {
+                defectDetails: selectedDefects.map((d) => ({
+                  parameter: d.parameter,
+                  section: d.section,
+                  remark: d.remark.trim(),
+                })),
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -504,6 +533,30 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
                         </div>
                       </div>
 
+                      {Array.isArray(evt.defect_details) && evt.defect_details.length > 0 && (
+                        <div className="mt-1.5 space-y-1">
+                          {evt.defect_details.map((d, idx) => (
+                            <div
+                              key={`${evt.id}-def-${d.section}-${d.parameter}-${idx}`}
+                              className="text-[11px] px-2.5 py-1.5 rounded-lg bg-rose-50/80 border border-rose-200 text-rose-900 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span>
+                                <strong>{d.label}</strong> ({d.unit}):{' '}
+                                <span className="font-mono">
+                                  {d.original_value !== null && d.original_value !== undefined ? d.original_value : '—'}
+                                </span>{' '}
+                                &rarr; {d.remark}
+                              </span>
+                              {d.is_calculated && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                                  Calculated (Verify inputs)
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {isSnapOpen && chemSnap && (
                         <div className="pt-2 border-t border-slate-100 bg-slate-50/70 rounded-lg p-2.5">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
@@ -536,15 +589,75 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
             )}
           </div>
 
-          {/* Manager Review Remarks Input */}
+          {/* Original vs Corrected Revision Comparison */}
+          {(() => {
+            const comparisons = buildRevisionComparisons(events, liveRecord);
+            if (comparisons.length === 0) return null;
+            return (
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Original vs Corrected Revision Comparison
+                </h4>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                        <th className="py-2 px-2.5 font-bold">Parameter</th>
+                        <th className="py-2 px-2.5 font-bold text-right">Original Value</th>
+                        <th className="py-2 px-2.5 font-bold">Defect Remarks</th>
+                        <th className="py-2 px-2.5 font-bold text-right">Corrected Value</th>
+                        <th className="py-2 px-2.5 font-bold text-right">Difference</th>
+                        <th className="py-2 px-2.5 font-bold">Revisions</th>
+                        <th className="py-2 px-2.5 font-bold">Correction Time</th>
+                        <th className="py-2 px-2.5 font-bold">Reviewing Officer</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {comparisons.map((row, idx) => (
+                        <tr key={`${row.parameter}-${row.previousRevision}-${idx}`} className="odd:bg-white even:bg-slate-50/50">
+                          <td className="py-1.5 px-2.5 font-semibold text-slate-900">
+                            {row.label} <span className="text-slate-400">({row.unit})</span>
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono text-rose-700 font-semibold">
+                            {row.originalValue !== null && row.originalValue !== undefined ? row.originalValue : '—'}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-slate-700 max-w-[220px]">{row.defectRemark}</td>
+                          <td className="py-1.5 px-2.5 text-right font-mono text-emerald-700 font-bold">
+                            {row.correctedValue !== null && row.correctedValue !== undefined ? row.correctedValue : '—'}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono text-slate-700">{row.difference}</td>
+                          <td className="py-1.5 px-2.5 font-mono text-slate-600">
+                            Rev {row.previousRevision} &rarr; Rev {row.currentRevision}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-slate-500 whitespace-nowrap">{formatDateTimeIST(row.correctionTimestamp)}</td>
+                          <td className="py-1.5 px-2.5 text-slate-700">{row.reviewingOfficer}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Manager Review Remarks Input + Parameter-Level Defect Selection */}
           {(canTechReview || canQaApprove || canQaReturn) && (
-            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2">
-              <label className="block text-xs font-bold text-slate-800">
-                Review Remarks{' '}
-                <span className="font-normal text-slate-500">
-                  (Optional for Approval; Mandatory min 3 chars for Return for Correction)
-                </span>
-              </label>
+            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-slate-800">
+                  Review Remarks{' '}
+                  <span className="font-normal text-slate-500">
+                    (Optional for Approval; Mandatory min 3 chars for Return for Correction)
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowDefectPicker((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold transition-colors"
+                >
+                  {showDefectPicker ? 'Hide Parameter Defect Selector' : `Tag Defective Parameters (${selectedDefects.length})`}
+                </button>
+              </div>
               <textarea
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
@@ -552,6 +665,108 @@ export const ApprovalTimelineModal: React.FC<ApprovalTimelineModalProps> = ({
                 placeholder="Enter technical/QA review observations or mandatory correction instructions..."
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
               />
+
+              {showDefectPicker && (
+                <div className="p-3 rounded-xl border border-rose-200 bg-white space-y-3">
+                  <div className="text-[11px] font-semibold text-slate-700">
+                    Select defective parameters for <span className="font-mono text-blue-700">{liveRecord.sample_id}</span> ({liveRecord.category}):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                    {DEFECT_PARAMETER_CATALOG.filter((item) =>
+                      liveRecord.bench_form_type === 'mechanical'
+                        ? item.section === 'mechanical'
+                        : item.section === 'chemical'
+                    ).map((item) => {
+                      const active = selectedDefects.some(
+                        (d) => d.parameter === item.key && d.section === item.section
+                      );
+                      return (
+                        <button
+                          key={`${item.section}:${item.key}`}
+                          type="button"
+                          onClick={() => {
+                            if (active) {
+                              setSelectedDefects((prev) =>
+                                prev.filter((d) => !(d.parameter === item.key && d.section === item.section))
+                              );
+                            } else {
+                              setSelectedDefects((prev) => [
+                                ...prev,
+                                {
+                                  parameter: item.key,
+                                  section: item.section,
+                                  label: item.label,
+                                  unit: item.unit,
+                                  isCalculated: item.isCalculated,
+                                  remark: '',
+                                },
+                              ]);
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                            active
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300'
+                          }`}
+                        >
+                          {item.label} {item.isCalculated ? '(Calc)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedDefects.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-100">
+                      {selectedDefects.map((d) => {
+                        const origVal = extractAuthoritativeParameterValue(liveRecord, d.section, d.parameter);
+                        return (
+                          <div
+                            key={`${d.section}:${d.parameter}`}
+                            className="p-2.5 rounded-lg bg-rose-50/60 border border-rose-200 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-rose-900">
+                                {d.label} ({d.unit}) &bull; Submitted:{' '}
+                                <span className="font-mono">{origVal !== null && origVal !== undefined ? origVal : '—'}</span>
+                                {d.isCalculated && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                                    Read-only Calculated — Tester verifies inputs
+                                  </span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedDefects((prev) =>
+                                    prev.filter((x) => !(x.parameter === d.parameter && x.section === d.section))
+                                  )
+                                }
+                                className="text-rose-700 hover:text-rose-900 font-bold"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={d.remark}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSelectedDefects((prev) =>
+                                  prev.map((x) =>
+                                    x.parameter === d.parameter && x.section === d.section ? { ...x, remark: val } : x
+                                  )
+                                );
+                              }}
+                              placeholder={`Correction instruction for ${d.label} (min 3 chars)...`}
+                              className="w-full h-8 px-2.5 rounded-lg border border-rose-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-rose-500"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
