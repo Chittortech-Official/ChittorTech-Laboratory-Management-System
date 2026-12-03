@@ -29,6 +29,7 @@ import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { formatDisplayFullName } from '@/lib/auth/userNameHelper';
 import { broadcastWorkflowSync, useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { EditableFullNameUser, UpdateUserFullNameModal } from './UpdateUserFullNameModal';
+import { CreateUserAccountModal } from './CreateUserAccountModal';
 
 type AdminSubTab = 'account_requests' | 'users' | 'role_upgrades';
 
@@ -131,6 +132,7 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
     history: any[];
   } | null>(null);
   const [editingFullNameUser, setEditingFullNameUser] = useState<EditableFullNameUser | null>(null);
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     kind: 'approve_acc' | 'reject_acc' | 'change_role' | 'toggle_active' | 'reset_password' | 'approve_upgrade' | 'reject_upgrade';
     targetId: string;
@@ -692,6 +694,14 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateUserModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  + Create Account
+                </button>
               </div>
             </div>
 
@@ -1108,6 +1118,19 @@ export const AdministrationPanel: React.FC<AdministrationPanelProps> = ({ curren
             </div>
           </div>
         </div>
+      )}
+
+      {showCreateUserModal && (
+        <CreateUserAccountModal
+          companyName={user?.companyName}
+          plantName={user?.plantName}
+          onClose={() => setShowCreateUserModal(false)}
+          onCreated={() => {
+            setShowCreateUserModal(false);
+            loadUsers(true);
+            broadcastWorkflowSync('admin');
+          }}
+        />
       )}
 
       {editingFullNameUser && (
