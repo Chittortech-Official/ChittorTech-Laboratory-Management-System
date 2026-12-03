@@ -16,6 +16,8 @@ import {
   Upload,
   Zap,
   Download,
+  FileText,
+  Printer,
 } from 'lucide-react';
 import { ChemicalParameterKey, MechanicalParameterKey, UserProfile } from '@/types';
 import {
@@ -42,6 +44,8 @@ interface DailyTestingSheetProps {
   user: UserProfile | null;
   onSaved?: () => void;
 }
+
+const IR_DISABLED_CATEGORIES = new Set(['Ball mill', 'VRM', 'KF', 'RP', 'NKF']);
 
 type ChemColumnState = {
   sample_id: string;
@@ -120,6 +124,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
   const [loadingDate, setLoadingDate] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [showReview, setShowReview] = useState<boolean>(false);
+  const [showReportPreview, setShowReportPreview] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   // XRF / Spectrometer Auto-Import State
@@ -342,6 +347,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
   }, [userId, testDate]);
 
   const handleChemChange = (dbCat: string, field: keyof ChemColumnState, raw: string, decimals?: number) => {
+    if (field === 'ir' && IR_DISABLED_CATEGORIES.has(dbCat)) return;
     if (field !== 'sample_id' && decimals !== undefined) {
       const regex = new RegExp(`^\\d*(\\.\\d{0,${decimals}})?$`);
       if (raw !== '' && !regex.test(raw)) return;
@@ -619,88 +625,7 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Control Header (Date + Calendar + Shift + Save) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Testing Date (DD-MM-YYYY)
-            </label>
-            <div className="relative flex items-center">
-              <Calendar className="w-4 h-4 text-blue-600 absolute left-3 pointer-events-none" />
-              <input
-                type="date"
-                value={testDate}
-                onChange={(e) => setTestDate(e.target.value)}
-                className="h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Plant Shift
-            </label>
-            <div className="relative flex items-center">
-              <Clock className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
-              <select
-                value={shift}
-                onChange={(e) => setShift(e.target.value)}
-                className="h-10 pl-9 pr-6 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-600 focus:outline-none"
-              >
-                {LAB_SHIFTS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {loadingDate && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-blue-600 font-semibold mt-4">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              Loading date records...
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="text-[11px] text-slate-500 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-xl font-medium">
-            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-orange-300 border border-orange-400 mr-1.5 align-middle" />
-            Orange cells = Auto-Calculated Excel Formulas
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (
-                preparedSummary.chemEntries.length === 0 &&
-                preparedSummary.mechEntries.length === 0 &&
-                preparedSummary.coalEntries.length === 0
-              ) {
-                setError('Please enter at least one Chemical, Mechanical, or Coal reading before saving.');
-                return;
-              }
-              setError(null);
-              setShowReview(true);
-            }}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors"
-          >
-            <Eye className="w-4 h-4" />
-            Review & Save Daily Sheet
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
-
+    <div className="space-y-4">
       {/* 1-CLICK XRF / SPECTROMETER AUTO-IMPORT BAR */}
       <div
         onDragOver={(e) => e.preventDefault()}
@@ -805,6 +730,79 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
         )}
       </div>
 
+      {/* Control Header (Date + Calendar + Shift + Save) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Testing Date (DD-MM-YYYY)
+            </label>
+            <div className="relative flex items-center">
+              <Calendar className="w-4 h-4 text-blue-600 absolute left-3 pointer-events-none" />
+              <input
+                type="date"
+                value={testDate}
+                onChange={(e) => setTestDate(e.target.value)}
+                className="h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Plant Shift
+            </label>
+            <div className="relative flex items-center">
+              <Clock className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+              <select
+                value={shift}
+                onChange={(e) => setShift(e.target.value)}
+                className="h-10 pl-9 pr-6 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-600 focus:outline-none"
+              >
+                {LAB_SHIFTS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {loadingDate && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-blue-600 font-semibold mt-4">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              Loading date records...
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="text-[11px] text-slate-500 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-xl font-medium">
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-orange-300 border border-orange-400 mr-1.5 align-middle" />
+            Orange cells = Auto-Calculated Excel Formulas
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setShowReportPreview(true);
+            }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-colors"
+          >
+            <FileText className="w-4 h-4" />
+            View Report
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {/* ===================================================================== */}
       {/* SECTION 1: CHEMICAL ANALYSIS (19 CATEGORIES SINGLE-PAGE MATRIX)        */}
       {/* ===================================================================== */}
@@ -865,20 +863,31 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
                   <td className="sticky left-0 z-10 bg-white py-1.5 px-3 font-semibold text-slate-800 border-r-2 border-slate-300 whitespace-nowrap">
                     {p.symbol} <span className="text-[10px] text-slate-400">%</span>
                   </td>
-                  {DAILY_WORKBOOK_CATEGORIES.map((cat, colIdx) => (
-                    <td key={cat.dbValue} className="p-1 border-r border-slate-200">
-                      <input
-                        ref={registerCell('chem', pIdx + 1, colIdx)}
-                        type="text"
-                        inputMode="decimal"
-                        value={chemGrid[cat.dbValue][p.key]}
-                        onChange={(e) => handleChemChange(cat.dbValue, p.key, e.target.value, p.decimals)}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onKeyDown={(e) => handleGridKeyDown(e, 'chem', pIdx + 1, colIdx)}
-                        className="w-full h-7 px-1.5 text-right font-mono text-[11px] font-semibold bg-white border border-slate-200 rounded focus:border-blue-600 focus:bg-blue-50/30 focus:ring-2 focus:ring-blue-500/30 focus:outline-none text-slate-900"
-                      />
-                    </td>
-                  ))}
+                  {DAILY_WORKBOOK_CATEGORIES.map((cat, colIdx) => {
+                    const isIrDisabled = p.key === 'ir' && IR_DISABLED_CATEGORIES.has(cat.dbValue);
+                    return (
+                      <td key={cat.dbValue} className="p-1 border-r border-slate-200">
+                        <input
+                          ref={registerCell('chem', pIdx + 1, colIdx)}
+                          type="text"
+                          inputMode="decimal"
+                          disabled={isIrDisabled}
+                          tabIndex={isIrDisabled ? -1 : 0}
+                          value={isIrDisabled ? '' : chemGrid[cat.dbValue][p.key]}
+                          placeholder={isIrDisabled ? '—' : undefined}
+                          title={isIrDisabled ? 'IR % not applicable for this stream' : undefined}
+                          onChange={(e) => handleChemChange(cat.dbValue, p.key, e.target.value, p.decimals)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onKeyDown={(e) => handleGridKeyDown(e, 'chem', pIdx + 1, colIdx)}
+                          className={`w-full h-7 px-1.5 font-mono text-[11px] font-semibold border rounded focus:outline-none ${
+                            isIrDisabled
+                              ? 'bg-slate-100 border-slate-200 text-slate-400 text-center cursor-not-allowed'
+                              : 'bg-white border-slate-200 text-right text-slate-900 focus:border-blue-600 focus:bg-blue-50/30 focus:ring-2 focus:ring-blue-500/30'
+                          }`}
+                        />
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
 
@@ -1106,6 +1115,229 @@ export const DailyTestingSheet: React.FC<DailyTestingSheetProps> = ({ user, onSa
           </table>
         </div>
       </div>
+
+      {/* BOTTOM ACTION BAR: Review & Save Daily Sheet */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs text-slate-500">
+          Ready to save or submit entries for <strong className="font-mono text-slate-800">{formatDateDDMMYYYY(testDate)}</strong> ({shift})
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (
+              preparedSummary.chemEntries.length === 0 &&
+              preparedSummary.mechEntries.length === 0 &&
+              preparedSummary.coalEntries.length === 0
+            ) {
+              setError('Please enter at least one Chemical, Mechanical, or Coal reading before saving.');
+              return;
+            }
+            setError(null);
+            setShowReview(true);
+          }}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors"
+        >
+          <Eye className="w-4 h-4" />
+          Review & Save Daily Sheet
+        </button>
+      </div>
+
+      {/* SINGLE-PAGE FULL REPORT PREVIEW MODAL */}
+      {showReportPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-sm font-bold">Daily Laboratory Test Report (Single-Page View)</h3>
+                <p className="text-[11px] text-slate-300 font-mono">
+                  Date: {formatDateDDMMYYYY(testDate)} &bull; Shift: {shift} &bull; Operator: {user?.fullName || user?.email || 'Lab Tester'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowReportPreview(false)}
+                  className="text-slate-400 hover:text-white p-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 text-xs flex-1">
+              {/* Summary Badges */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-center">
+                  <div className="text-lg font-extrabold text-blue-900">{preparedSummary.chemEntries.length}</div>
+                  <div className="text-[10px] font-bold text-blue-700 uppercase">Chemical Streams</div>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                  <div className="text-lg font-extrabold text-amber-900">{preparedSummary.mechEntries.length}</div>
+                  <div className="text-[10px] font-bold text-amber-700 uppercase">Mechanical Streams</div>
+                </div>
+                <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 text-center">
+                  <div className="text-lg font-extrabold text-orange-900">{preparedSummary.coalEntries.length}</div>
+                  <div className="text-[10px] font-bold text-orange-700 uppercase">Coal Streams</div>
+                </div>
+              </div>
+
+              {preparedSummary.chemEntries.length === 0 &&
+              preparedSummary.mechEntries.length === 0 &&
+              preparedSummary.coalEntries.length === 0 ? (
+                <div className="py-10 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                  No readings entered yet for {formatDateDDMMYYYY(testDate)} ({shift}). Enter values in the sheet to preview the report.
+                </div>
+              ) : (
+                <>
+                  {/* Chemical Table */}
+                  {preparedSummary.chemEntries.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="font-bold text-slate-800">1. Chemical Analysis Report</h4>
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-[11px]">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              <th className="py-2 px-2.5 font-bold">Stream</th>
+                              <th className="py-2 px-2.5 font-bold">Sample ID</th>
+                              {CHEMICAL_PARAMETERS.map((p) => (
+                                <th key={p.key} className="py-2 px-2 text-right font-bold">{p.label}</th>
+                              ))}
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">Sum</th>
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">LSF</th>
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">SM</th>
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">AM</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-mono">
+                            {preparedSummary.chemEntries.map((c) => {
+                              const row = chemGrid[c.category];
+                              const calc = chemCalculated[c.category];
+                              return (
+                                <tr key={c.category} className="odd:bg-white even:bg-slate-50/50">
+                                  <td className="py-1.5 px-2.5 font-sans font-bold text-slate-900">{c.sheetLabel}</td>
+                                  <td className="py-1.5 px-2.5 text-blue-700 font-semibold">{c.sample_id || 'NA'}</td>
+                                  {CHEMICAL_PARAMETERS.map((p) => (
+                                    <td key={p.key} className="py-1.5 px-2 text-right">
+                                      {row?.[p.key] ? row[p.key] : '-'}
+                                    </td>
+                                  ))}
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.total.toFixed(2)}</td>
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.bogue.lsf ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.bogue.sm ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.bogue.am ?? '-'}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mechanical Table */}
+                  {preparedSummary.mechEntries.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="font-bold text-slate-800">2. Physical / Mechanical Properties Report</h4>
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-[11px]">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              <th className="py-2 px-2.5 font-bold">Grade / Stream</th>
+                              {MECHANICAL_PARAMETERS.map((p) => (
+                                <th key={p.key} className="py-2 px-2 text-right font-bold">{p.label}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-mono">
+                            {preparedSummary.mechEntries.map((m) => {
+                              const row = mechGrid[m.category];
+                              return (
+                                <tr key={m.category} className="odd:bg-white even:bg-slate-50/50">
+                                  <td className="py-1.5 px-2.5 font-sans font-bold text-slate-900">{m.category}</td>
+                                  {MECHANICAL_PARAMETERS.map((p) => (
+                                    <td key={p.key} className="py-1.5 px-2 text-right">
+                                      {row?.[p.key] ? row[p.key] : '-'}
+                                    </td>
+                                  ))}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Coal Table */}
+                  {preparedSummary.coalEntries.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="font-bold text-slate-800">3. Coal Analysis Report</h4>
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-[11px]">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              <th className="py-2 px-2.5 font-bold">Stream</th>
+                              <th className="py-2 px-2 text-right font-bold">IM (%)</th>
+                              <th className="py-2 px-2 text-right font-bold">VM (%)</th>
+                              <th className="py-2 px-2 text-right font-bold">Ash (%)</th>
+                              <th className="py-2 px-2 text-right font-bold">GCV</th>
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">F.C. (%)</th>
+                              <th className="py-2 px-2 text-right font-bold bg-orange-50">UHV</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-mono">
+                            {preparedSummary.coalEntries.map((c) => {
+                              const row = coalGrid[c.stream as CoalStreamKey];
+                              const calcKey =
+                                c.stream === 'Kiln Coal'
+                                  ? 'kiln'
+                                  : c.stream === 'PC Coal'
+                                    ? 'pc'
+                                    : c.stream === 'NKiln Coal'
+                                      ? 'nKiln'
+                                      : 'nPc';
+                              const calc = coalCalculated[calcKey];
+                              return (
+                                <tr key={c.stream} className="odd:bg-white even:bg-slate-50/50">
+                                  <td className="py-1.5 px-2.5 font-sans font-bold text-slate-900">{c.stream}</td>
+                                  <td className="py-1.5 px-2 text-right">{row?.im_pct || '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{row?.vm_pct || '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{row?.ash_pct || '-'}</td>
+                                  <td className="py-1.5 px-2 text-right">{row?.gcv || '-'}</td>
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.fc ?? '-'}</td>
+                                  <td className="py-1.5 px-2 text-right font-bold bg-orange-50/60">{calc.uhv ?? '-'}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowReportPreview(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl"
+              >
+                Close Report
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* REVIEW & CONFIRMATION MODAL */}
       {showReview && (

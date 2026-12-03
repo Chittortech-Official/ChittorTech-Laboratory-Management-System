@@ -31,12 +31,16 @@ interface LaboratoryDashboardProps {
   activeTab?: DashboardTab;
   onTabChange?: (tab: DashboardTab) => void;
   onContactSupport?: () => void;
+  entryMode?: 'daily_sheet' | 'single_sample';
+  onEntryModeChange?: (mode: 'daily_sheet' | 'single_sample') => void;
 }
 
 export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
   activeTab: externalTab,
   onTabChange,
   onContactSupport,
+  entryMode,
+  onEntryModeChange,
 }) => {
   const { user, logout, isConfigured } = useAuth();
   const [internalTab, setInternalTab] = useState<DashboardTab>('dashboard');
@@ -230,6 +234,18 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               </button>
             );
           })}
+          {activeTab === 'new_entry' && perms.newEntry && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRecord(null);
+                setActiveTab(editingRecord && perms.submittedApplications ? 'submitted_applications' : 'dashboard');
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#BFDBFE] bg-white hover:bg-slate-50 text-xs font-semibold text-[#334155] whitespace-nowrap transition-colors shadow-2xs shrink-0"
+            >
+              &larr; {editingRecord && perms.submittedApplications ? 'Back to Submitted Applications' : 'Back to Dashboard'}
+            </button>
+          )}
         </nav>
       </div>
 
@@ -426,26 +442,12 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
       {/* 2. NEW LABORATORY ENTRY VIEW (Accessible via Dashboard button for Tester only) */}
       {activeTab === 'new_entry' && perms.newEntry && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between bg-white rounded-2xl border border-slate-200 px-5 py-3 shadow-2xs">
-            <div className="text-xs font-semibold text-slate-700">
-              {editingRecord
-                ? `Editing ${editingRecord.application_ref || editingRecord.sample_id} (${editingRecord.workflow_status === 'returned_for_correction' ? 'Returned for Correction' : 'Draft'})`
-                : 'New Laboratory Data Entry'}
-            </div>
-            <button
-              onClick={() => {
-                setEditingRecord(null);
-                setActiveTab(editingRecord && perms.submittedApplications ? 'submitted_applications' : 'dashboard');
-              }}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
-            >
-              &larr; {editingRecord && perms.submittedApplications ? 'Back to Submitted Applications' : 'Back to Dashboard'}
-            </button>
-          </div>
           <NewEntryForm
             key={editingRecord?.id || 'new'}
             user={user}
             editRecord={editingRecord}
+            entryMode={entryMode}
+            onEntryModeChange={onEntryModeChange}
             onCancelEdit={() => {
               setEditingRecord(null);
               setActiveTab(perms.submittedApplications ? 'submitted_applications' : 'dashboard');

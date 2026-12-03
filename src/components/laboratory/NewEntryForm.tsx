@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   Layers,
@@ -34,11 +34,30 @@ interface NewEntryFormProps {
   editRecord?: LaboratoryRecord | null;
   onCancelEdit?: () => void;
   onRecordSaved: (record: LaboratoryRecord) => void;
+  entryMode?: 'daily_sheet' | 'single_sample';
+  onEntryModeChange?: (mode: 'daily_sheet' | 'single_sample') => void;
 }
 
-export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, editRecord, onCancelEdit, onRecordSaved }) => {
+export const NewEntryForm: React.FC<NewEntryFormProps> = ({
+  user,
+  editRecord,
+  onCancelEdit,
+  onRecordSaved,
+  entryMode: externalEntryMode,
+  onEntryModeChange,
+}) => {
   const { showSuccess, showError: showGlobalError } = useConfirmationModal();
-  const [entryMode, setEntryMode] = useState<'daily_sheet' | 'single_sample'>(editRecord ? 'single_sample' : 'daily_sheet');
+  const [internalEntryMode, setInternalEntryMode] = useState<'daily_sheet' | 'single_sample'>(
+    editRecord ? 'single_sample' : 'daily_sheet'
+  );
+  const entryMode = externalEntryMode ?? internalEntryMode;
+  const setEntryMode = onEntryModeChange ?? setInternalEntryMode;
+
+  useEffect(() => {
+    if (editRecord && onEntryModeChange) {
+      onEntryModeChange('single_sample');
+    }
+  }, [editRecord, onEntryModeChange]);
   const [submissionIntent, setSubmissionIntent] = useState<'draft' | 'submit'>('submit');
   const today = new Date().toISOString().split('T')[0];
 
@@ -473,41 +492,6 @@ export const NewEntryForm: React.FC<NewEntryFormProps> = ({ user, editRecord, on
 
   return (
     <div className="space-y-4">
-      {/* Mode Switcher: Daily Excel Sheet (19 Categories) vs Single Sample Entry */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 px-1">
-          <FlaskConical className="h-4 w-4 text-blue-600" />
-          <span className="text-xs font-bold text-slate-800">Data Entry Mode</span>
-          <span className="text-[11px] text-slate-400 hidden md:inline">
-            • Choose Single-Page Daily Workbook Matrix or Single Sample Card
-          </span>
-        </div>
-        <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setEntryMode('daily_sheet')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              entryMode === 'daily_sheet'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Daily Excel Sheet (19 Categories)
-          </button>
-          <button
-            type="button"
-            onClick={() => setEntryMode('single_sample')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              entryMode === 'single_sample'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Single Sample Entry
-          </button>
-        </div>
-      </div>
-
       {entryMode === 'daily_sheet' ? (
         <DailyTestingSheet user={user} onSaved={() => onRecordSaved({} as LaboratoryRecord)} />
       ) : (

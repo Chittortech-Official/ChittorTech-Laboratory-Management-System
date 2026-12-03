@@ -19,9 +19,19 @@ interface HeaderProps {
   onLogout?: () => void;
   onOpenSettings?: () => void;
   onOpenSupport?: () => void;
+  showEntryMode?: boolean;
+  entryMode?: 'daily_sheet' | 'single_sample';
+  onEntryModeChange?: (mode: 'daily_sheet' | 'single_sample') => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpenSupport }) => {
+export const Header: React.FC<HeaderProps> = ({
+  onLogout,
+  onOpenSettings,
+  onOpenSupport,
+  showEntryMode,
+  entryMode,
+  onEntryModeChange,
+}) => {
   const { user, logout, isConfigured, updateProfile } = useAuth();
   const perms = getRolePermissions(user?.role);
   const { showSuccess, showError } = useConfirmationModal();
@@ -269,6 +279,37 @@ export const Header: React.FC<HeaderProps> = ({ onLogout, onOpenSettings, onOpen
                 <LifeBuoy className="h-3.5 w-3.5" />
                 <span>Contact Support</span>
               </button>
+            )}
+
+            {/* Data Entry Mode Switcher (shown in New Entry tab next to Live Date & Time) */}
+            {showEntryMode && entryMode && onEntryModeChange && (
+              <div className="hidden md:inline-flex items-center gap-1.5 bg-[#F8FAFC] p-1 rounded-xl border border-[#E2E8F0]">
+                <span className="text-[11px] font-bold text-[#475569] pl-2 pr-1 whitespace-nowrap">
+                  Data Entry Mode
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onEntryModeChange('daily_sheet')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all ${
+                    entryMode === 'daily_sheet'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  }`}
+                >
+                  Daily Excel Sheet (19 Categories)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEntryModeChange('single_sample')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all ${
+                    entryMode === 'single_sample'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  }`}
+                >
+                  Single Sample Entry
+                </button>
+              </div>
             )}
 
             {/* Live IST Clock (HH:MM:SS + Date) Pill */}

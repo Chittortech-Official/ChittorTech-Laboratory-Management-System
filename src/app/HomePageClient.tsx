@@ -72,6 +72,7 @@ function HomePageContent() {
   const [justAuthenticated, setJustAuthenticated] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [entryMode, setEntryMode] = useState<'daily_sheet' | 'single_sample'>('daily_sheet');
 
   // Reset optimistic post-login state if session expires or user logs out automatically
   useEffect(() => {
@@ -364,6 +365,9 @@ function HomePageContent() {
         <Header
           onOpenSettings={perms.settings ? () => handleTabChange('settings') : undefined}
           onOpenSupport={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
+          showEntryMode={activeTab === 'new_entry' && perms.newEntry}
+          entryMode={entryMode}
+          onEntryModeChange={setEntryMode}
           onLogout={async () => {
             setJustAuthenticated(false);
             await logout();
@@ -375,6 +379,8 @@ function HomePageContent() {
             activeTab={activeTab}
             onTabChange={handleTabChange}
             onContactSupport={perms.contactSupport ? () => setIsSupportOpen(true) : undefined}
+            entryMode={entryMode}
+            onEntryModeChange={setEntryMode}
           />
         </main>
 
