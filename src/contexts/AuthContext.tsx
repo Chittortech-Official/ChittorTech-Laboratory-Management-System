@@ -135,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loginAt?: number;
     expiresAt?: number;
   }> | null>(null);
+  const lastServerValidationAtRef = useRef<number>(0);
   const nativeFetchRef = useRef<typeof window.fetch | null>(null);
 
   const clearTimers = useCallback(() => {
@@ -161,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       clearTimers();
+      lastServerValidationAtRef.current = 0;
       sessionMetaRef.current = null;
       userRef.current = null;
       setSessionLoginAt(null);
@@ -269,7 +271,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { authenticated: false };
         }
-        return await res.json();
+        const data = await res.json();
+        lastServerValidationAtRef.current = Date.now();
+        return data;
       } catch {
         return { authenticated: false, networkError: true };
       } finally {
@@ -450,12 +454,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Re-check expiry when user switches back to tab or wakes browser from sleep
+    // Preserve immediate local 24h expiry check, and apply a 30s cooldown to focus-triggered
+    // server /api/auth/session checks (note: unknown server-side revocation may wait up to 30s on focus).
+    const FOCUS_VALIDATION_COOLDOWN_MS = 30_000;
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return;
       const activeMeta = sessionMetaRef.current || readStoredSessionMeta();
       if (activeMeta && Date.now() >= activeMeta.expiresAt) {
         void performSessionTermination(true);
-      } else if (activeMeta) {
+      } else if (
+        activeMeta &&
+        !explicitLogoutRef.current &&
+        Date.now() - lastServerValidationAtRef.current >= FOCUS_VALIDATION_COOLDOWN_MS
+      ) {
         const focusEpoch = authEpochRef.current;
         void validateServerSession().then((serverCheck) => {
           if (!isMounted || focusEpoch !== authEpochRef.current) return;

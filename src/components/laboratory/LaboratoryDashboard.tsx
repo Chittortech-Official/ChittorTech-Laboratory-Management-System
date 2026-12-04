@@ -71,19 +71,25 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
     }
   }, [userId]);
 
-  const fetchApprovalBadgeCounts = React.useCallback(async () => {
+  const fetchApprovalCountsOnly = React.useCallback(async () => {
     if (!userId) return;
     try {
-      const [appRes, reqRes] = await Promise.all([
-        fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' }),
-        fetch('/api/laboratory-requests?summaryOnly=true', { cache: 'no-store' }),
-      ]);
+      const appRes = await fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' });
       if (appRes.ok) {
         const appData = await appRes.json();
         if (appData?.counts) {
-          setApprovalCounts(appData.counts);
+          setApprovalCounts((prev) =>
+            JSON.stringify(prev) === JSON.stringify(appData.counts) ? prev : appData.counts
+          );
         }
       }
+    } catch { }
+  }, [userId]);
+
+  const fetchRequestBadgeCountOnly = React.useCallback(async () => {
+    if (!userId) return;
+    try {
+      const reqRes = await fetch('/api/laboratory-requests?summaryOnly=true', { cache: 'no-store' });
       if (reqRes.ok) {
         const reqData = await reqRes.json();
         if (reqData?.counts) {
@@ -93,61 +99,89 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
               : user?.role === 'tester'
                 ? reqData.counts.my_assigned || 0
                 : reqData.counts.pending_review || 0;
-          setRequestsBadgeCount(badge);
+          setRequestsBadgeCount((prev) => (prev === badge ? prev : badge));
         }
       }
     } catch { }
   }, [userId, user?.role]);
 
-  const fetchRecentSummary = async (silent = false) => {
-    if (!silent) setLoadingRecent(true);
-    try {
-      const [recRes, appRes] = await Promise.all([
-        fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`, { cache: 'no-store' }),
-        fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' }),
-      ]);
-      const data = await recRes.json();
-      if (recRes.ok && data.records) {
-        setRecentRecords((prev) =>
-          JSON.stringify(prev) === JSON.stringify(data.records) ? prev : data.records
-        );
-        const nextTotal = data.total || data.records.length;
-        setTotalCount((prev) => (prev === nextTotal ? prev : nextTotal));
-      }
-      if (appRes.ok) {
-        const appData = await appRes.json();
-        if (appData?.counts) {
-          setApprovalCounts((prev) =>
-            JSON.stringify(prev) === JSON.stringify(appData.counts) ? prev : appData.counts
+  const fetchRecentSummary = React.useCallback(
+    async (silent = false, includeApprovalsSummary = true) => {
+      if (!userId) return;
+      if (!silent) setLoadingRecent(true);
+      try {
+        const recPromise = fetch(`/api/records?userId=${encodeURIComponent(userId)}&limit=5`, {
+          cache: 'no-store',
+        });
+        const appPromise = includeApprovalsSummary
+          ? fetch('/api/approvals?summaryOnly=true', { cache: 'no-store' })
+          : Promise.resolve(null);
+
+        const [recRes, appRes] = await Promise.all([recPromise, appPromise]);
+        const data = await recRes.json();
+        if (recRes.ok && data.records) {
+          setRecentRecords((prev) =>
+            JSON.stringify(prev) === JSON.stringify(data.records) ? prev : data.records
           );
+          const nextTotal = data.total || data.records.length;
+          setTotalCount((prev) => (prev === nextTotal ? prev : nextTotal));
         }
+        if (appRes && appRes.ok) {
+          const appData = await appRes.json();
+          if (appData?.counts) {
+            setApprovalCounts((prev) =>
+              JSON.stringify(prev) === JSON.stringify(appData.counts) ? prev : appData.counts
+            );
+          }
+        }
+      } catch (e) {
+        console.warn('Could not fetch recent records', e);
+      } finally {
+        if (!silent) setLoadingRecent(false);
       }
-    } catch (e) {
-      console.warn('Could not fetch recent records', e);
-    } finally {
-      if (!silent) setLoadingRecent(false);
+    },
+    [userId]
+  );
+
+  // Initial badge fetch on user sign-in (and when landing on a non-self-updating tab)
+  useEffect(() => {
+    if (!userId) return;
+    if (activeTab !== 'laboratory_requests') {
+      fetchRequestBadgeCountOnly();
     }
-  };
+  }, [userId, fetchRequestBadgeCountOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!userId) return;
-    fetchApprovalBadgeCounts();
-    if (activeTab === 'dashboard') {
-      fetchRecentSummary();
+    if (activeTab === 'dashboard' && !correctionRecord) {
+      // Tester dashboard embeds SubmittedApplicationsView which already pushes approvalCounts via onCountsUpdated
+      fetchRecentSummary(false, user?.role !== 'tester');
+    } else if (
+      activeTab !== 'laboratory_approvals' &&
+      approvalCounts === null
+    ) {
+      fetchApprovalCountsOnly();
     }
-  }, [userId, activeTab, fetchApprovalBadgeCounts]);
+  }, [userId, activeTab, correctionRecord, user?.role, fetchRecentSummary, fetchApprovalCountsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Real-time pending approval badge sync across all tabs
+  // Real-time pending approval badge sync across tabs without duplicating mounted child queries
   useWorkflowSync('approvals', () => {
-    if (activeTab === 'dashboard') {
-      fetchRecentSummary(true);
+    if (activeTab === 'dashboard' && !correctionRecord) {
+      fetchRecentSummary(true, user?.role !== 'tester');
+    } else if (activeTab === 'laboratory_approvals') {
+      // Mounted LaboratoryApprovalsView updates counts via onCountsUpdated
+      return;
     } else {
-      fetchApprovalBadgeCounts();
+      fetchApprovalCountsOnly();
     }
   });
 
   useWorkflowSync('requests', () => {
-    fetchApprovalBadgeCounts();
+    if (activeTab === 'laboratory_requests') {
+      // Mounted LaboratoryRequestsView updates badge count via onCountsUpdated
+      return;
+    }
+    fetchRequestBadgeCountOnly();
   });
 
   const perms = getRolePermissions(user?.role);
