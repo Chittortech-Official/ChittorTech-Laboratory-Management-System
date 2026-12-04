@@ -10,6 +10,7 @@ import { LaboratoryRecord, ChemicalParameterKey, AuditLogEntry } from '@/types';
 import { CHEMICAL_PARAMETERS, PLANT_CATEGORIES, LAB_SHIFTS } from '@/lib/laboratory/constants';
 import { generateSingleRecordPdf, exportToCsv, exportToExcel, buildExcelFilename, calculateOxideSum, calculateEquivalentAlkali, formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import { useAuth } from '@/contexts/AuthContext';
 import { getRolePermissions } from '@/lib/auth/permissions';
 import { canEditOrDeleteLabRecord, getWorkflowStatusMeta } from '@/lib/laboratory/approvalWorkflow';
@@ -38,11 +39,15 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1, hasMore: false });
 
   // Edit Modal State
   const [editingRecord, setEditingRecord] = useState<LaboratoryRecord | null>(null);
@@ -63,18 +68,31 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [auditTableMissing, setAuditTableMissing] = useState(false);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPagination, setAuditPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1, hasMore: false });
 
-  // Fetch records
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // Fetch records (server-side paginated)
   const fetchRecords = async () => {
     setLoading(true);
     setError(null);
     try {
-      let url = `/api/records?userId=${encodeURIComponent(userId)}`;
+      let url = `/api/records?userId=${encodeURIComponent(userId)}&page=${page}&pageSize=${pageSize}`;
       if (selectedMonth) {
         url += `&month=${encodeURIComponent(selectedMonth)}`;
       }
       if (selectedCategory && selectedCategory !== 'ALL') {
         url += `&category=${encodeURIComponent(selectedCategory)}`;
+      }
+      if (debouncedSearch) {
+        url += `&search=${encodeURIComponent(debouncedSearch)}`;
       }
 
       const res = await fetch(url);
@@ -85,6 +103,9 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
         return;
       }
       setRecords(data.records || []);
+      if (data.pagination) {
+        setPagination(data.pagination);
+      }
     } catch (err: any) {
       console.warn('Notice fetching records:', err?.message || err);
       setRecords([]);
@@ -96,19 +117,9 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
 
   useEffect(() => {
     fetchRecords();
-  }, [userId, selectedMonth, selectedCategory]);
+  }, [userId, selectedMonth, selectedCategory, debouncedSearch, page, pageSize]);
 
-  // Filtered records by search query
-  const filteredRecords = useMemo(() => {
-    if (!searchQuery.trim()) return records;
-    const q = searchQuery.toLowerCase().trim();
-    return records.filter((r) =>
-      (r.sample_id || '').toLowerCase().includes(q) ||
-      r.category.toLowerCase().includes(q) ||
-      r.test_date.includes(q) ||
-      (r.notes && r.notes.toLowerCase().includes(q))
-    );
-  }, [records, searchQuery]);
+  const filteredRecords = records;
 
   // Open Edit Modal
   const handleOpenEdit = (rec: LaboratoryRecord) => {
@@ -119,22 +130,31 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
     setEditSuccess(null);
   };
 
-  // Open NABL Audit Trail Modal
-  const handleOpenAuditTrail = async (recordId?: string, label = 'All Laboratory Audit Logs') => {
+  // Open NABL Audit Trail Modal (paginated)
+  const handleOpenAuditTrail = async (
+    recordId?: string,
+    label = 'All Laboratory Audit Logs',
+    targetPage = 1
+  ) => {
     setAuditTarget({ recordId, label });
+    setAuditPage(targetPage);
     setLoadingAudit(true);
     setAuditLogs([]);
     setAuditTableMissing(false);
     try {
-      const url = recordId
+      const base = recordId
         ? `/api/audit-logs?recordId=${encodeURIComponent(recordId)}`
         : `/api/audit-logs?userId=${encodeURIComponent(userId)}`;
+      const url = `${base}&page=${targetPage}&pageSize=25`;
       const res = await fetch(url);
       const data = await res.json();
       if (data.tableMissing) {
         setAuditTableMissing(true);
       }
       setAuditLogs(data.logs || []);
+      if (data.pagination) {
+        setAuditPagination(data.pagination);
+      }
     } catch (err) {
       console.error('Failed to load audit logs:', err);
     } finally {
@@ -639,16 +659,20 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
           </div>
         )}
 
-        {/* Footer info bar */}
-        {!loading && filteredRecords.length > 0 && (
-          <div className="px-5 py-3 bg-slate-100/90 border-t border-slate-200 flex items-center justify-between text-xs text-slate-700 font-medium">
-            <span>
-              Showing <strong className="text-slate-900 font-extrabold">{filteredRecords.length}</strong> record{filteredRecords.length === 1 ? '' : 's'}
-            </span>
-            <span className="text-[11px] text-slate-500 font-semibold">
-              ChittorTech QA &bull; Parameter Values in % (wt/wt) &bull; ASTM C150 / IS 269 Standard
-            </span>
-          </div>
+        {/* Server-side Pagination Controls */}
+        {!loading && (
+          <PaginationControls
+            page={pagination.page || page}
+            pageSize={pagination.pageSize || pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            loading={loading}
+            onPageChange={(nextP) => setPage(nextP)}
+            onPageSizeChange={(nextS) => {
+              setPageSize(nextS);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 
@@ -914,6 +938,16 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                 {isDeleting ? 'Archiving...' : 'Confirm & Log Deletion'}
               </button>
             </div>
+            {!loadingAudit && auditPagination.total > 0 && (
+              <PaginationControls
+                page={auditPagination.page || auditPage}
+                pageSize={auditPagination.pageSize}
+                total={auditPagination.total}
+                totalPages={auditPagination.totalPages}
+                loading={loadingAudit}
+                onPageChange={(nextP) => handleOpenAuditTrail(auditTarget?.recordId, auditTarget?.label, nextP)}
+              />
+            )}
           </div>
         </div>
       )}
@@ -1052,6 +1086,16 @@ export const PreviousRecords: React.FC<PreviousRecordsProps> = ({
                 </div>
               )}
             </div>
+            {!loadingAudit && auditPagination.total > 0 && (
+              <PaginationControls
+                page={auditPagination.page || auditPage}
+                pageSize={auditPagination.pageSize}
+                total={auditPagination.total}
+                totalPages={auditPagination.totalPages}
+                loading={loadingAudit}
+                onPageChange={(nextP) => handleOpenAuditTrail(auditTarget?.recordId, auditTarget?.label, nextP)}
+              />
+            )}
           </div>
         </div>
       )}

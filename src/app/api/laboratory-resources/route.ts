@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { ALLOWED_COLUMNS } from '@/lib/laboratory/excelResourceImport';
+import { buildPaginationMeta, parsePaginationParams } from '@/lib/api/pagination';
 
 type ResourceType = 'equipment' | 'documents' | 'staff';
 
@@ -36,12 +37,34 @@ export async function GET(request: Request) {
     const auth = await requireActiveUserSession(request, ['technical_manager', 'qa_manager']);
     if (!auth.ok) return auth.response;
 
+    const { searchParams } = new URL(request.url);
+    const parsed = parsePaginationParams(searchParams, 25, 100);
+    if (!parsed.ok) {
+      return NextResponse.json({ success: false, error: parsed.error }, { status: 400 });
+    }
+    const { page, pageSize, from, to } = parsed.params;
+
     const supabase = getSupabase();
 
     const [eqRes, docRes, staffRes] = await Promise.all([
-      supabase.from('lab_equipment').select('*').order('created_at', { ascending: false }),
-      supabase.from('lab_documents').select('*').order('created_at', { ascending: false }),
-      supabase.from('lab_staff_competency').select('*').order('created_at', { ascending: false }),
+      supabase
+        .from('lab_equipment')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to),
+      supabase
+        .from('lab_documents')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to),
+      supabase
+        .from('lab_staff_competency')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to),
     ]);
 
     const migrationRequired =
@@ -52,9 +75,14 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       migrationRequired,
-      equipment: eqRes.data || [],
-      documents: docRes.data || [],
-      staff: staffRes.data || [],
+      equipment: eqRes.error?.code === 'PGRST103' ? [] : eqRes.data || [],
+      documents: docRes.error?.code === 'PGRST103' ? [] : docRes.data || [],
+      staff: staffRes.error?.code === 'PGRST103' ? [] : staffRes.data || [],
+      pagination: {
+        equipment: buildPaginationMeta(page, pageSize, eqRes.count ?? (eqRes.data || []).length),
+        documents: buildPaginationMeta(page, pageSize, docRes.count ?? (docRes.data || []).length),
+        staff: buildPaginationMeta(page, pageSize, staffRes.count ?? (staffRes.data || []).length),
+      },
     });
   } catch (err: any) {
     return NextResponse.json(

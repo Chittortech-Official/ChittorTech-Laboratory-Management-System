@@ -18,6 +18,7 @@ import { getWorkflowStatusMeta, normalizeWorkflowStatus } from '@/lib/laboratory
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 
 interface SubmittedApplicationsViewProps {
   userId: string;
@@ -74,13 +75,27 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     total_revisions_submitted: 0,
   });
   const [filter, setFilter] = useState<TesterFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1, hasMore: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<LaboratoryRecord | null>(null);
 
   useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  useEffect(() => {
     if (returnedFocusTrigger && returnedFocusTrigger > 0) {
       setFilter('returned_for_correction');
+      setPage(1);
       containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [returnedFocusTrigger]);
@@ -89,13 +104,22 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/approvals', { cache: 'no-store' });
+      const qs = new URLSearchParams({
+        status: filter,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (debouncedSearch) qs.set('search', debouncedSearch);
+      const res = await fetch(`/api/approvals?${qs.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.success) {
         if (!silent) setError(data.error || 'Failed to load submitted applications.');
         return;
       }
       setRecords(data.records || []);
+      if (data.pagination) {
+        setPagination(data.pagination);
+      }
       if (data.counts) {
         setCounts(data.counts);
         onCountsUpdated?.(data.counts);
@@ -105,7 +129,7 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [onCountsUpdated]);
+  }, [onCountsUpdated, filter, page, pageSize, debouncedSearch]);
 
   useEffect(() => {
     loadApplications();
@@ -115,22 +139,21 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
     loadApplications(true);
   });
 
-  const filtered = records.filter((r) => {
-    if (filter === 'all') return true;
-    if (filter === 'historical_returns') return r.has_historical_return === true;
-    const st = normalizeWorkflowStatus(r);
-    return st === filter;
-  });
-
-  const historicalReturnedAppsCount = records.filter((r) => r.has_historical_return === true).length;
+  const filtered = records;
+  const totalAllApps =
+    (counts.draft || 0) +
+    (counts.pending_technical_review || 0) +
+    (counts.pending_qa_approval || 0) +
+    (counts.returned_for_correction || 0) +
+    (counts.finalized || 0);
 
   const filterTabs: { id: TesterFilter; label: string; count: number }[] = [
-    { id: 'all', label: 'All Applications', count: records.length },
+    { id: 'all', label: 'All Applications', count: totalAllApps },
     { id: 'draft', label: 'My Drafts', count: counts.draft },
     { id: 'pending_technical_review', label: 'Pending Tech Review', count: counts.pending_technical_review },
     { id: 'pending_qa_approval', label: 'Pending QA Approval', count: counts.pending_qa_approval },
     { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
-    { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnedAppsCount },
+    { id: 'historical_returns', label: 'Historical Returns', count: counts.historical_returns || 0 },
     { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
   ];
 
@@ -218,7 +241,10 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
         {filterTabs.map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setFilter(tab.id)}
+            onClick={() => {
+              setFilter(tab.id);
+              setPage(1);
+            }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
               filter === tab.id
                 ? 'bg-blue-600 text-white border-blue-600'
@@ -354,6 +380,20 @@ export const SubmittedApplicationsView: React.FC<SubmittedApplicationsViewProps>
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && (
+          <PaginationControls
+            page={pagination.page || page}
+            pageSize={pagination.pageSize || pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            loading={loading}
+            onPageChange={(nextP) => setPage(nextP)}
+            onPageSizeChange={(nextS) => {
+              setPageSize(nextS);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

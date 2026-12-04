@@ -9,6 +9,12 @@ import { calculateEquivalentAlkali } from '@/lib/laboratory/exportService';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { resolveLiveUserNamesByIds, UNASSIGNED_FULL_NAME_LABEL } from '@/lib/auth/userNameHelper';
 import {
+  buildPaginationMeta,
+  decodeCursor,
+  encodeCursor,
+  parsePaginationParams,
+} from '@/lib/api/pagination';
+import {
   canEditOrDeleteLabRecord,
   generateApplicationRef,
   normalizeWorkflowStatus,
@@ -37,7 +43,9 @@ export async function GET(request: Request) {
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
     const month = searchParams.get('month'); // YYYY-MM
-    const limit = searchParams.get('limit');
+    const shift = searchParams.get('shift');
+    const search = searchParams.get('search')?.trim() || '';
+    const exportAll = searchParams.get('exportAll') === 'true';
     const action = searchParams.get('action');
 
     // Single-plant visibility: Technical Manager & QA Manager see plant-wide records; Tester sees own records (derived from verified session, never query param)
@@ -46,19 +54,30 @@ export async function GET(request: Request) {
 
     const supabase = getSupabase();
 
-    // Fast action: retrieve only next sequential sample ID from database
+    // Fast action: retrieve all sample_ids in bounded 1,000-row batches to prevent duplicate Sample-N generation
     if (action === 'next-sample-id') {
-      let nextQuery = supabase.from('laboratory_records').select('sample_id');
-      if (scopedUserId) {
-        nextQuery = nextQuery.eq('user_id', scopedUserId);
+      const sampleIds: string[] = [];
+      const batchSize = 1000;
+      for (let offset = 0; offset < 50000; offset += batchSize) {
+        let nextQuery = supabase
+          .from('laboratory_records')
+          .select('sample_id')
+          .not('is_deleted', 'is', true)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(offset, offset + batchSize - 1);
+        if (scopedUserId) {
+          nextQuery = nextQuery.eq('user_id', scopedUserId);
+        }
+        const { data, error } = await nextQuery;
+        if (error) {
+          return NextResponse.json({ success: true, nextSampleId: 'Sample-1' });
+        }
+        const rows = data || [];
+        for (const r of rows) sampleIds.push(r.sample_id);
+        if (rows.length < batchSize) break;
       }
-      const { data, error } = await nextQuery;
 
-      if (error) {
-        return NextResponse.json({ success: true, nextSampleId: 'Sample-1' });
-      }
-
-      const sampleIds = (data || []).map((r: any) => r.sample_id);
       return NextResponse.json({
         success: true,
         nextSampleId: extractNextSampleId(sampleIds),
@@ -66,62 +85,43 @@ export async function GET(request: Request) {
       });
     }
 
-    let query = supabase
-      .from('laboratory_records')
-      .select('*')
-      .order('test_date', { ascending: false })
-      .order('created_at', { ascending: false });
-
-    if (scopedUserId) {
-      query = query.eq('user_id', scopedUserId);
-    }
-
-    if (category && category !== 'All') {
-      query = query.eq('category', category);
-    }
-
-    if (startDate) {
-      query = query.gte('test_date', startDate);
-    }
-
-    if (endDate) {
-      query = query.lte('test_date', endDate);
-    }
-
-    if (month) {
-      const startOfMonth = `${month}-01`;
-      // Compute end of month
-      const [y, m] = month.split('-').map(Number);
-      const nextMonth = new Date(y, m, 0); // last day of month
-      const endOfMonth = `${month}-${String(nextMonth.getDate()).padStart(2, '0')}`;
-      query = query.gte('test_date', startOfMonth).lte('test_date', endOfMonth);
-    }
-
-    if (limit && !isNaN(Number(limit))) {
-      query = query.limit(Number(limit));
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
-        // Table not created yet - return empty list gracefully so UI displays clean zero state instead of crashing
-        console.warn('laboratory_records table not yet created in Supabase schema cache.');
-        return NextResponse.json({
-          success: true,
-          records: [],
-          nextSampleId: 'Sample-1',
-          tableMissing: true,
-          message: 'Table public.laboratory_records does not exist in Supabase yet.',
-        });
+    const applyCommonFilters = (q: any) => {
+      let filtered = q.not('is_deleted', 'is', true);
+      if (scopedUserId) {
+        filtered = filtered.eq('user_id', scopedUserId);
       }
-      console.error('Supabase query error:', error);
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-    }
+      if (category && category !== 'All' && category !== 'ALL') {
+        filtered = filtered.eq('category', category);
+      }
+      if (shift && shift !== 'All') {
+        filtered = filtered.eq('shift', shift);
+      }
+      if (startDate) {
+        filtered = filtered.gte('test_date', startDate);
+      }
+      if (endDate) {
+        filtered = filtered.lte('test_date', endDate);
+      }
+      if (month) {
+        const startOfMonth = `${month}-01`;
+        const [y, m] = month.split('-').map(Number);
+        const nextMonth = new Date(y, m, 0);
+        const endOfMonth = `${month}-${String(nextMonth.getDate()).padStart(2, '0')}`;
+        filtered = filtered.gte('test_date', startOfMonth).lte('test_date', endOfMonth);
+      }
+      if (search) {
+        const safe = search.replace(/[,%*()]/g, ' ').trim();
+        if (safe) {
+          filtered = filtered.or(
+            `sample_id.ilike.%${safe}%,category.ilike.%${safe}%,notes.ilike.%${safe}%,application_ref.ilike.%${safe}%`
+          );
+        }
+      }
+      return filtered;
+    };
 
-    const rawActiveRecords = (data || [])
-      .filter((r: any) => r.is_deleted !== true)
-      .map((r: any) => {
+    const hydrateRecords = async (rows: any[]) => {
+      const normalized = rows.map((r: any) => {
         let k2o = r.k2o ?? null;
         let na2o = r.na2o ?? null;
         if ((k2o === null || na2o === null) && typeof r.notes === 'string' && r.notes.includes('[Alkalis:')) {
@@ -134,38 +134,146 @@ export async function GET(request: Request) {
         return { ...r, k2o, na2o, na2o_eq };
       });
 
-    const userIdsToResolve: Array<string | null | undefined> = [];
-    for (const r of rawActiveRecords) {
-      userIdsToResolve.push(r.submitted_by_id || r.user_id, r.tech_reviewed_by_id, r.qa_reviewed_by_id);
-    }
-    const liveNames = await resolveLiveUserNamesByIds(supabase, userIdsToResolve);
+      const userIdsToResolve: Array<string | null | undefined> = [];
+      for (const r of normalized) {
+        userIdsToResolve.push(r.submitted_by_id || r.user_id, r.tech_reviewed_by_id, r.qa_reviewed_by_id);
+      }
+      const liveNames = await resolveLiveUserNamesByIds(supabase, userIdsToResolve);
 
-    const activeRecords = rawActiveRecords.map((r: any) => {
-      const submitterId = r.submitted_by_id || r.user_id;
-      const submittedByName =
-        submitterId && liveNames.has(String(submitterId))
-          ? liveNames.get(String(submitterId)) || UNASSIGNED_FULL_NAME_LABEL
-          : r.submitted_by_name;
-      const techReviewedByName =
-        r.tech_reviewed_by_id && liveNames.has(String(r.tech_reviewed_by_id))
-          ? liveNames.get(String(r.tech_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
-          : r.tech_reviewed_by_name;
-      const qaReviewedByName =
-        r.qa_reviewed_by_id && liveNames.has(String(r.qa_reviewed_by_id))
-          ? liveNames.get(String(r.qa_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
-          : r.qa_reviewed_by_name;
-      return {
-        ...r,
-        submitted_by_name: submittedByName,
-        tech_reviewed_by_name: techReviewedByName,
-        qa_reviewed_by_name: qaReviewedByName,
-      };
-    });
-    const sampleIds = activeRecords.map((r: any) => r.sample_id);
+      return normalized.map((r: any) => {
+        const submitterId = r.submitted_by_id || r.user_id;
+        return {
+          ...r,
+          submitted_by_name:
+            submitterId && liveNames.has(String(submitterId))
+              ? liveNames.get(String(submitterId)) || UNASSIGNED_FULL_NAME_LABEL
+              : r.submitted_by_name,
+          tech_reviewed_by_name:
+            r.tech_reviewed_by_id && liveNames.has(String(r.tech_reviewed_by_id))
+              ? liveNames.get(String(r.tech_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+              : r.tech_reviewed_by_name,
+          qa_reviewed_by_name:
+            r.qa_reviewed_by_id && liveNames.has(String(r.qa_reviewed_by_id))
+              ? liveNames.get(String(r.qa_reviewed_by_id)) || UNASSIGNED_FULL_NAME_LABEL
+              : r.qa_reviewed_by_name,
+        };
+      });
+    };
+
+    // Bounded batch retrieval for Analytics & Complete Exports (never truncated to 25 or 1,000 rows)
+    if (exportAll) {
+      const allRows: any[] = [];
+      const batchSize = 1000;
+      const maxExportRows = 50000;
+      let truncated = false;
+
+      for (let offset = 0; offset < maxExportRows; offset += batchSize) {
+        const q = applyCommonFilters(
+          supabase
+            .from('laboratory_records')
+            .select('*')
+            .order('test_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+        ).range(offset, offset + batchSize - 1);
+
+        const { data, error } = await q;
+        if (error) {
+          if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
+            return NextResponse.json({ success: true, records: [], nextSampleId: 'Sample-1', tableMissing: true });
+          }
+          return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+        }
+        const rows = data || [];
+        allRows.push(...rows);
+        if (rows.length < batchSize) break;
+      }
+
+      if (allRows.length >= maxExportRows) {
+        const { data: extraRow } = await applyCommonFilters(
+          supabase
+            .from('laboratory_records')
+            .select('id')
+            .order('test_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+        ).range(maxExportRows, maxExportRows);
+        if (Array.isArray(extraRow) && extraRow.length > 0) {
+          truncated = true;
+        }
+      }
+
+      const activeRecords = await hydrateRecords(allRows);
+      return NextResponse.json({
+        success: true,
+        records: activeRecords,
+        total: activeRecords.length,
+        truncated,
+      });
+    }
+
+    // Interactive paginated mode (default pageSize = 25, max = 100)
+    const parsed = parsePaginationParams(searchParams, 25, 100);
+    if (!parsed.ok) {
+      return NextResponse.json({ success: false, error: parsed.error }, { status: 400 });
+    }
+    const { page, pageSize, from, to, cursor } = parsed.params;
+
+    let query = applyCommonFilters(
+      supabase
+        .from('laboratory_records')
+        .select('*', { count: 'exact' })
+        .order('test_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+    );
+
+    const decoded = decodeCursor<{ test_date: string; created_at: string; id: string }>(cursor);
+    if (decoded?.test_date && decoded?.created_at && decoded?.id) {
+      query = query.or(
+        `test_date.lt.${decoded.test_date},and(test_date.eq.${decoded.test_date},created_at.lt.${decoded.created_at}),and(test_date.eq.${decoded.test_date},created_at.eq.${decoded.created_at},id.lt.${decoded.id})`
+      );
+      query = query.limit(pageSize);
+    } else {
+      query = query.range(from, to);
+    }
+
+    const { data, count, error } = await query;
+
+    if (error) {
+      if (error.code === 'PGRST103') {
+        return NextResponse.json({
+          success: true,
+          records: [],
+          pagination: buildPaginationMeta(page, pageSize, count ?? 0, null),
+        });
+      }
+      if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
+        return NextResponse.json({
+          success: true,
+          records: [],
+          pagination: buildPaginationMeta(page, pageSize, 0, null),
+          nextSampleId: 'Sample-1',
+          tableMissing: true,
+          message: 'Table public.laboratory_records does not exist in Supabase yet.',
+        });
+      }
+      console.error('Supabase query error:', error);
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    const activeRecords = await hydrateRecords(data || []);
+    const lastRow = activeRecords[activeRecords.length - 1];
+    const nextCursor =
+      lastRow && lastRow.test_date && lastRow.created_at && lastRow.id
+        ? encodeCursor({ test_date: lastRow.test_date, created_at: lastRow.created_at, id: lastRow.id })
+        : null;
+    const total = count ?? activeRecords.length;
+
     return NextResponse.json({
       success: true,
       records: activeRecords,
-      nextSampleId: extractNextSampleId(sampleIds),
+      pagination: buildPaginationMeta(page, pageSize, total, nextCursor),
     });
   } catch (err: any) {
     console.error('GET /api/records error:', err);

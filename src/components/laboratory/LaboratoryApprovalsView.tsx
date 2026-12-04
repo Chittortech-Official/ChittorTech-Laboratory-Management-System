@@ -17,6 +17,7 @@ import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
 import { ApprovalTimelineModal } from './ApprovalTimelineModal';
 import { PermanentDeleteRecordModal } from './PermanentDeleteRecordModal';
 import { broadcastWorkflowSync, useWorkflowSync } from '@/lib/realtime/workflowSync';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 
 interface LaboratoryApprovalsViewProps {
   userId: string;
@@ -74,21 +75,43 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
   const [filter, setFilter] = useState<ManagerFilter>(
     isQaManager ? 'pending_qa_approval' : 'pending_technical_review'
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1, hasMore: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<LaboratoryRecord | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   const loadApprovals = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/approvals', { cache: 'no-store' });
+      const qs = new URLSearchParams({
+        status: filter,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (debouncedSearch) qs.set('search', debouncedSearch);
+      const res = await fetch(`/api/approvals?${qs.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.success) {
         if (!silent) setError(data.error || 'Failed to load laboratory approvals.');
         return;
       }
       setRecords(data.records || []);
+      if (data.pagination) {
+        setPagination(data.pagination);
+      }
       if (data.counts) {
         setCounts(data.counts);
         onCountsUpdated?.(data.counts);
@@ -98,7 +121,7 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [onCountsUpdated]);
+  }, [onCountsUpdated, filter, page, pageSize, debouncedSearch]);
 
   useEffect(() => {
     loadApprovals();
@@ -108,33 +131,29 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
     loadApprovals(true);
   });
 
-  const filtered = records.filter((r) => {
-    if (filter === 'all') return true;
-    if (filter === 'historical_returns') return r.has_historical_return === true;
-    if (filter === 'historical_tech_reviewed') return r.has_historical_tech_approved === true;
-    const st = normalizeWorkflowStatus(r);
-    return st === filter;
-  });
-
-  const historicalReturnAppsCount = records.filter((r) => r.has_historical_return === true).length;
-  const historicalTechReviewedAppsCount = records.filter((r) => r.has_historical_tech_approved === true).length;
+  const filtered = records;
+  const totalAllSubmissions =
+    (counts.pending_technical_review || 0) +
+    (counts.pending_qa_approval || 0) +
+    (counts.returned_for_correction || 0) +
+    (counts.finalized || 0);
 
   const tabs: { id: ManagerFilter; label: string; count: number }[] = isTechManager
     ? [
         { id: 'pending_technical_review', label: 'Pending Technical Review', count: counts.pending_technical_review },
-        { id: 'historical_tech_reviewed', label: 'Reviewed & Forwarded (All)', count: historicalTechReviewedAppsCount },
+        { id: 'historical_tech_reviewed', label: 'Reviewed & Forwarded (All)', count: counts.historical_tech_reviewed || 0 },
         { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
-        { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnAppsCount },
+        { id: 'historical_returns', label: 'Historical Returns', count: counts.historical_returns || 0 },
         { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
-        { id: 'all', label: 'All Submissions', count: records.length },
+        { id: 'all', label: 'All Submissions', count: totalAllSubmissions },
       ]
     : [
         { id: 'pending_qa_approval', label: 'Pending QA Approval', count: counts.pending_qa_approval },
         { id: 'pending_technical_review', label: 'Pending Tech Review (Read-Only)', count: counts.pending_technical_review },
         { id: 'returned_for_correction', label: 'Currently Returned', count: counts.returned_for_correction },
-        { id: 'historical_returns', label: 'Historical Returns', count: historicalReturnAppsCount },
+        { id: 'historical_returns', label: 'Historical Returns', count: counts.historical_returns || 0 },
         { id: 'finalized', label: 'Finalized & Locked', count: counts.finalized },
-        { id: 'all', label: 'All Submissions', count: records.length },
+        { id: 'all', label: 'All Submissions', count: totalAllSubmissions },
       ];
 
   return (
@@ -193,24 +212,36 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setFilter(tab.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-              filter === tab.id
-                ? 'bg-blue-600 text-white border-blue-600'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <span>{tab.label}</span>
-            <span className={`px-1.5 rounded-full text-[10px] ${filter === tab.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
-              {tab.count}
-            </span>
-          </button>
-        ))}
+      {/* Filter Tabs + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => {
+                setFilter(tab.id);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                filter === tab.id
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className={`px-1.5 rounded-full text-[10px] ${filter === tab.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search ref, sample ID, category..."
+          className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 w-full sm:w-64 focus:outline-none focus:border-blue-500"
+        />
       </div>
 
       {error && (
@@ -316,6 +347,20 @@ export const LaboratoryApprovalsView: React.FC<LaboratoryApprovalsViewProps> = (
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && (
+          <PaginationControls
+            page={pagination.page || page}
+            pageSize={pagination.pageSize || pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            loading={loading}
+            onPageChange={(nextP) => setPage(nextP)}
+            onPageSizeChange={(nextS) => {
+              setPageSize(nextS);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

@@ -32,7 +32,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ userId }) => {
     setLoading(true);
     setError(null);
     try {
-      let url = `/api/records?userId=${encodeURIComponent(userId)}`;
+      let url = `/api/records?userId=${encodeURIComponent(userId)}&exportAll=true`;
       if (selectedMonth) {
         url += `&month=${encodeURIComponent(selectedMonth)}`;
       }
@@ -45,6 +45,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ userId }) => {
       if (!res.ok) {
         setRecords([]);
         setError(data.error || 'Failed to fetch analytics data.');
+        return;
+      }
+      if (data.truncated) {
+        setRecords([]);
+        setError('Analytics dataset exceeds the 50,000-row safety limit. Please select a smaller month or category filter to view complete analytics.');
         return;
       }
       setRecords(data.records || []);

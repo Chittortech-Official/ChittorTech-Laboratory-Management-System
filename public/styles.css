@@ -1136,6 +1136,10 @@ video {
   max-height: 600px;
 }
 
+.max-h-\[65vh\] {
+  max-height: 65vh;
+}
+
 .max-h-\[82vh\] {
   max-height: 82vh;
 }
@@ -1338,6 +1342,10 @@ video {
 
 .min-w-\[18px\] {
   min-width: 18px;
+}
+
+.min-w-\[210px\] {
+  min-width: 210px;
 }
 
 .min-w-\[540px\] {
@@ -2734,10 +2742,6 @@ video {
 
 .bg-slate-100\/80 {
   background-color: rgb(241 245 249 / 0.8);
-}
-
-.bg-slate-100\/90 {
-  background-color: rgb(241 245 249 / 0.9);
 }
 
 .bg-slate-200 {
@@ -5120,6 +5124,10 @@ body {
 
   .sm\:w-14 {
     width: 3.5rem;
+  }
+
+  .sm\:w-64 {
+    width: 16rem;
   }
 
   .sm\:w-72 {

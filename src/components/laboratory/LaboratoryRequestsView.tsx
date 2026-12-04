@@ -31,6 +31,7 @@ import { TestRequestForm } from './TestRequestForm';
 import { ActiveTesterOption, FeasibilityReviewModal } from './FeasibilityReviewModal';
 import { BenchDataWorkspace } from './bench/BenchDataWorkspace';
 import { UnsavedChangesModal, useGuardedNavigation } from './bench/UnsavedChangesModal';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 
 interface LaboratoryRequestsViewProps {
   user: UserProfile | null;
@@ -69,7 +70,13 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     }
   }, [initialSubTab, isTester]);
   const [requests, setRequests] = useState<LaboratoryServiceRequest[]>([]);
+  const [myAssignedRequests, setMyAssignedRequests] = useState<LaboratoryServiceRequest[]>([]);
   const [testers, setTesters] = useState<ActiveTesterOption[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1, hasMore: false });
   const [counts, setCounts] = useState({
     pending_review: 0,
     clarification_required: 0,
@@ -90,12 +97,25 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   } | null>(null);
   const { guardAndRun, unsavedModalProps } = useGuardedNavigation();
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
   const loadData = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/laboratory-requests', { cache: 'no-store' });
+        const qs = new URLSearchParams({
+          page: String(page),
+          pageSize: String(pageSize),
+        });
+        if (debouncedSearch) qs.set('search', debouncedSearch);
+        const res = await fetch(`/api/laboratory-requests?${qs.toString()}`, { cache: 'no-store' });
         const data = await res.json();
         if (!res.ok || !data.success) {
           if (!silent) setError(data.error || 'Failed to load laboratory service requests.');
@@ -103,6 +123,10 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         }
         setTableMissing(Boolean(data.tableMissing));
         setRequests(data.requests || []);
+        setMyAssignedRequests(data.myAssignedRequests || data.requests || []);
+        if (data.pagination) {
+          setPagination(data.pagination);
+        }
         setTesters(data.testers || []);
         if (data.counts) {
           setCounts(data.counts);
@@ -119,7 +143,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         if (!silent) setLoading(false);
       }
     },
-    [isTechManager, isTester, onCountsUpdated]
+    [isTechManager, isTester, onCountsUpdated, page, pageSize, debouncedSearch]
   );
 
   useEffect(() => {
@@ -130,8 +154,8 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     loadData(true);
   });
 
-  // Assigned samples for Tester's "My Assigned Work"
-  const myAssignedSamples = requests.flatMap((req) =>
+  // Assigned samples for Tester's "My Assigned Work" (DB-filtered independently of All Requests page)
+  const myAssignedSamples = myAssignedRequests.flatMap((req) =>
     (req.samples || [])
       .filter(
         (s) =>
@@ -507,13 +531,36 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       {/* 3. All Requests */}
       {subTab === 'all_requests' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-            <h3 className="text-sm font-bold text-slate-900">All Laboratory Service Requests</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Complete log of internal and external cement testing requests and feasibility decisions.
-            </p>
+          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">All Laboratory Service Requests</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Complete log of internal and external cement testing requests and feasibility decisions.
+              </p>
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search request #, customer, dept..."
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 w-full sm:w-64 focus:outline-none focus:border-blue-500"
+            />
           </div>
           {renderRequestsTable(requests, 'No laboratory service requests have been submitted yet.')}
+          {!loading && (
+            <PaginationControls
+              page={pagination.page || page}
+              pageSize={pagination.pageSize || pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              loading={loading}
+              onPageChange={(nextP) => setPage(nextP)}
+              onPageSizeChange={(nextS) => {
+                setPageSize(nextS);
+                setPage(1);
+              }}
+            />
+          )}
         </div>
       )}
 

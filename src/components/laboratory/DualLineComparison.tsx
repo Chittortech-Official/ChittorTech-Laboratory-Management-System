@@ -36,7 +36,7 @@ export const DualLineComparison: React.FC<DualLineComparisonProps> = ({ userId }
     setLoading(true);
     setError(null);
     try {
-      let url = `/api/records?userId=${encodeURIComponent(userId)}`;
+      let url = `/api/records?userId=${encodeURIComponent(userId)}&exportAll=true`;
       if (selectedMonth) {
         url += `&month=${encodeURIComponent(selectedMonth)}`;
       }
@@ -45,6 +45,11 @@ export const DualLineComparison: React.FC<DualLineComparisonProps> = ({ userId }
       if (!res.ok) {
         setRecords([]);
         setError(data.error || 'Failed to fetch comparison records.');
+        return;
+      }
+      if (data.truncated) {
+        setRecords([]);
+        setError('Comparison dataset exceeds the 50,000-row safety limit. Please select a smaller month filter to view complete comparison results.');
         return;
       }
       setRecords(data.records || []);

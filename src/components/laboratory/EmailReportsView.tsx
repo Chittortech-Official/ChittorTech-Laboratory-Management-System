@@ -86,7 +86,7 @@ export const EmailReportsView: React.FC<EmailReportsViewProps> = ({
   const fetchMatchingRecords = async () => {
     setLoadingRecords(true);
     try {
-      let url = `/api/records?userId=${encodeURIComponent(userId)}`;
+      let url = `/api/records?userId=${encodeURIComponent(userId)}&exportAll=true`;
       if (periodType === 'single_date') {
         url += `&startDate=${selectedDate}&endDate=${selectedDate}`;
       } else if (periodType === 'current_month') {
@@ -109,6 +109,11 @@ export const EmailReportsView: React.FC<EmailReportsViewProps> = ({
       const res = await fetch(url);
       const data = await res.json();
       if (res.ok) {
+        if (data.truncated) {
+          setRecords([]);
+          setSendError('Report dataset exceeds the 50,000-row export safety limit. Please select a smaller date range before sending an email report.');
+          return;
+        }
         setRecords(data.records || []);
       }
     } catch (err: any) {
@@ -137,7 +142,9 @@ export const EmailReportsView: React.FC<EmailReportsViewProps> = ({
     }
 
     if (records.length === 0) {
-      setSendError('No laboratory records found for the selected reporting period. Cannot send empty report.');
+      setSendError(
+        sendError || 'No laboratory records found for the selected reporting period. Cannot send empty report.'
+      );
       return;
     }
 

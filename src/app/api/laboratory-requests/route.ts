@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { noStoreJson } from '@/lib/auth/adminGuard';
+import { buildPaginationMeta, parsePaginationParams } from '@/lib/api/pagination';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
 import { countTesterPendingAssignments } from '@/lib/laboratory/benchDataEngine';
 import {
@@ -82,17 +83,73 @@ export async function GET(request: Request) {
       return noStoreJson({ success: true, counts });
     }
 
-    // Fetch requests, samples, active testers, and staff competency in parallel
-    const [reqRes, sampleRes, testersRes, compRes] = await Promise.all([
-      supabase
-        .from('laboratory_service_requests')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(200),
-      supabase
-        .from('laboratory_request_samples')
-        .select('*')
-        .order('created_at', { ascending: true }),
+    const parsed = parsePaginationParams(searchParams, 25, 100);
+    if (!parsed.ok) {
+      return noStoreJson({ success: false, error: parsed.error }, { status: 400 });
+    }
+    const { page, pageSize, from, to } = parsed.params;
+    const statusParam = searchParams.get('status')?.trim() || '';
+    const search = searchParams.get('search')?.trim() || '';
+    const scope = searchParams.get('scope')?.trim() || '';
+
+    const { data: allStatuses, error: statusErr } = await supabase
+      .from('laboratory_service_requests')
+      .select('id, status');
+
+    if (statusErr) {
+      if (statusErr.code === 'PGRST205') {
+        return noStoreJson({
+          success: true,
+          tableMissing: true,
+          requests: [],
+          myAssignedRequests: [],
+          testers: [],
+          pagination: buildPaginationMeta(page, pageSize, 0),
+          counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, completed: 0, rejected: 0, my_assigned: 0 },
+        });
+      }
+      return noStoreJson({ success: false, error: statusErr.message }, { status: 500 });
+    }
+
+    const counts = {
+      pending_review: 0,
+      clarification_required: 0,
+      approved: 0,
+      assigned: 0,
+      completed: 0,
+      rejected: 0,
+      my_assigned: 0,
+    };
+    for (const r of allStatuses || []) {
+      if (r.status in counts) counts[r.status as keyof typeof counts] += 1;
+    }
+
+    let reqQuery = supabase
+      .from('laboratory_service_requests')
+      .select('*', { count: 'exact' })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+
+    if (statusParam && statusParam !== 'all') {
+      if (statusParam === 'review_queue') {
+        reqQuery = reqQuery.in('status', ['pending_review', 'clarification_required', 'approved']);
+      } else {
+        reqQuery = reqQuery.eq('status', statusParam);
+      }
+    }
+
+    if (search) {
+      const safe = search.replace(/[,%*()]/g, ' ').trim();
+      if (safe) {
+        reqQuery = reqQuery.or(
+          `request_number.ilike.%${safe}%,customer_name.ilike.%${safe}%,department.ilike.%${safe}%,created_by_name.ilike.%${safe}%`
+        );
+      }
+    }
+
+    const [reqRes, testersRes, compRes] = await Promise.all([
+      reqQuery,
       supabase
         .from('user_role_assignments')
         .select('user_id, email, full_name, role, is_active')
@@ -106,32 +163,77 @@ export async function GET(request: Request) {
     ]);
 
     if (reqRes.error) {
-      if (reqRes.error.code === 'PGRST205') {
+      if (reqRes.error.code === 'PGRST103') {
         return noStoreJson({
           success: true,
-          tableMissing: true,
           requests: [],
+          myAssignedRequests: [],
+          pagination: buildPaginationMeta(page, pageSize, reqRes.count ?? 0),
           testers: [],
-          counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, completed: 0, rejected: 0, my_assigned: 0 },
+          counts,
         });
       }
       return noStoreJson({ success: false, error: reqRes.error.message }, { status: 500 });
     }
 
+    const pageRequests = reqRes.data || [];
+    const pageReqIds = pageRequests.map((r: any) => r.id);
+
+    // Fetch ONLY samples belonging to the current page of requests
     const samplesByReq = new Map<string, any[]>();
-    for (const s of sampleRes.data || []) {
-      const list = samplesByReq.get(s.request_id) || [];
-      list.push(s);
-      samplesByReq.set(s.request_id, list);
+    if (pageReqIds.length > 0) {
+      const { data: pageSamples } = await supabase
+        .from('laboratory_request_samples')
+        .select('*')
+        .in('request_id', pageReqIds)
+        .order('created_at', { ascending: true });
+      for (const s of pageSamples || []) {
+        const list = samplesByReq.get(s.request_id) || [];
+        list.push(s);
+        samplesByReq.set(s.request_id, list);
+      }
     }
 
-    const requests = (reqRes.data || []).map((r: any) => ({
+    const requests = pageRequests.map((r: any) => ({
       ...r,
       samples: samplesByReq.get(r.id) || [],
     }));
 
-    // Idempotent reconciliation: if an assigned request already has all samples completed
-    // (e.g., transient RPC failure after final QA approval), safely retry completion check.
+    // Database-level filtered My Assigned Work for Testers (never hidden by All Requests pagination)
+    let myAssignedRequests: any[] = [];
+    if (auth.role === 'tester') {
+      const uid = auth.session.sub;
+      const { data: mySamples } = await supabase
+        .from('laboratory_request_samples')
+        .select('*')
+        .or(`chemical_tester_id.eq.${uid},mechanical_tester_id.eq.${uid},assigned_tester_id.eq.${uid}`)
+        .order('created_at', { ascending: true });
+
+      const assignedSamples = mySamples || [];
+      counts.my_assigned = countTesterPendingAssignments(assignedSamples, uid);
+
+      const myReqIds = Array.from(new Set(assignedSamples.map((s: any) => s.request_id)));
+      if (myReqIds.length > 0) {
+        const { data: parentReqs } = await supabase
+          .from('laboratory_service_requests')
+          .select('*')
+          .in('id', myReqIds)
+          .order('created_at', { ascending: false });
+
+        const mySamplesByReq = new Map<string, any[]>();
+        for (const s of assignedSamples) {
+          const list = mySamplesByReq.get(s.request_id) || [];
+          list.push(s);
+          mySamplesByReq.set(s.request_id, list);
+        }
+        myAssignedRequests = (parentReqs || []).map((r: any) => ({
+          ...r,
+          samples: mySamplesByReq.get(r.id) || [],
+        }));
+      }
+    }
+
+    // Idempotent reconciliation only for completed-sample assigned requests on this page
     for (const r of requests) {
       if (
         r.status === 'assigned' &&
@@ -144,25 +246,9 @@ export async function GET(request: Request) {
         });
         if (!compErr && compRes?.completed) {
           r.status = 'completed';
+          counts.assigned = Math.max(0, counts.assigned - 1);
+          counts.completed += 1;
         }
-      }
-    }
-
-    const counts = {
-      pending_review: 0,
-      clarification_required: 0,
-      approved: 0,
-      assigned: 0,
-      completed: 0,
-      rejected: 0,
-      my_assigned: 0,
-    };
-
-    for (const r of requests) {
-      if (r.status in counts) counts[r.status as keyof typeof counts] += 1;
-      if (auth.role === 'tester') {
-        const uid = auth.session.sub;
-        counts.my_assigned += countTesterPendingAssignments(r.samples || [], uid);
       }
     }
 
@@ -174,7 +260,9 @@ export async function GET(request: Request) {
 
     return noStoreJson({
       success: true,
-      requests,
+      requests: scope === 'my_assigned' ? myAssignedRequests : requests,
+      myAssignedRequests,
+      pagination: buildPaginationMeta(page, pageSize, reqRes.count ?? requests.length),
       testers: (testersRes.data || []).map((t: any) => {
         const fullName = t.full_name || t.email?.split('@')[0] || 'Tester';
         const compTests = competencyByName.get(fullName.trim().toLowerCase()) || null;
@@ -254,8 +342,8 @@ export async function POST(request: Request) {
 
     const bisWeek =
       Number.isInteger(Number(body?.bis_week_number)) &&
-      Number(body.bis_week_number) >= 1 &&
-      Number(body.bis_week_number) <= 53
+        Number(body.bis_week_number) >= 1 &&
+        Number(body.bis_week_number) <= 53
         ? Number(body.bis_week_number)
         : computeBisWeekNumber(requestDate);
 

@@ -139,13 +139,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setLoadingRecords(true);
     setLoadError(null);
     try {
-      const res = await fetch(`/api/records?userId=${encodeURIComponent(userId)}`, {
+      const res = await fetch(`/api/records?userId=${encodeURIComponent(userId)}&exportAll=true`, {
         cache: 'no-store',
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         setAllRecords([]);
         setLoadError(data.error || 'Unable to retrieve authorized laboratory records.');
+        return;
+      }
+      if (data.truncated) {
+        setAllRecords([]);
+        setLoadError('Dataset exceeds the 50,000-row export safety limit. Please select a smaller date range before generating a report.');
         return;
       }
       setAllRecords(Array.isArray(data.records) ? data.records : []);
@@ -389,7 +394,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
     try {
       // Stage 1: Re-verify authorized records from server API before generating file
-      let freshUrl = `/api/records?userId=${encodeURIComponent(userId)}`;
+      let freshUrl = `/api/records?userId=${encodeURIComponent(userId)}&exportAll=true`;
       if (selectedMonth === 'ALL') {
         freshUrl += `&startDate=${selectedYear}-01-01&endDate=${selectedYear}-12-31`;
       } else if (periodMode === 'entire_month') {
@@ -409,6 +414,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to retrieve authorized laboratory records.');
+      }
+      if (data.truncated) {
+        throw new Error(
+          'The requested dataset exceeds the 50,000-row export safety limit. Please select a smaller date range to export complete data.'
+        );
       }
 
       let verifiedRecords: LaboratoryRecord[] = Array.isArray(data.records) ? data.records : [];
