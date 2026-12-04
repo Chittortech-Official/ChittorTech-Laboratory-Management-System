@@ -75,6 +75,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     clarification_required: 0,
     approved: 0,
     assigned: 0,
+    completed: 0,
     rejected: 0,
     my_assigned: 0,
   });
@@ -82,6 +83,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
   const [tableMissing, setTableMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<LaboratoryServiceRequest | null>(null);
+  const [taskPickerRequest, setTaskPickerRequest] = useState<LaboratoryServiceRequest | null>(null);
   const [activeBenchTarget, setActiveBenchTarget] = useState<{
     sampleId: string;
     formType: BenchFormType;
@@ -195,17 +197,67 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         </div>
       );
     }
+    const formatCatStatus = (st?: string | null) => {
+      const s = String(st || 'pending').toLowerCase();
+      if (s === 'not_required') return 'Pending';
+      if (s === 'tech_approved') return 'Tech Approved';
+      return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    };
+
+    const getTesterTasksForRequest = (req: LaboratoryServiceRequest) => {
+      if (!isTester || !user?.id) return [];
+      const tasks: {
+        sample: NonNullable<LaboratoryServiceRequest['samples']>[number];
+        formType: BenchFormType;
+        categoryLabel: string;
+        status: string;
+        isPending: boolean;
+      }[] = [];
+      for (const s of req.samples || []) {
+        const forms = getApplicableBenchForms(s, user.id);
+        for (const ft of forms) {
+          const st =
+            ft === 'mechanical' ? s.mechanical_testing_status || 'pending' : s.chemical_testing_status || 'pending';
+          tasks.push({
+            sample: s,
+            formType: ft,
+            categoryLabel:
+              ft === 'mechanical'
+                ? 'Mechanical Testing'
+                : ft === 'chemical_ppc'
+                ? 'Chemical Analysis (PPC)'
+                : 'Chemical Analysis (OPC)',
+            status: st,
+            isPending: isCategoryStatusPending(st),
+          });
+        }
+      }
+      return tasks;
+    };
+
+    const handleOpenTesterResult = (req: LaboratoryServiceRequest) => {
+      const tasks = getTesterTasksForRequest(req);
+      if (tasks.length === 0) return;
+      if (tasks.length === 1) {
+        setActiveBenchTarget({ sampleId: tasks[0].sample.id, formType: tasks[0].formType });
+        setSubTab('my_assigned');
+        return;
+      }
+      setTaskPickerRequest(req);
+    };
+
     return (
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <th className="py-3 px-4">Request #</th>
+              <th className="py-3 px-4">Request # &amp; Requested By</th>
               <th className="py-3 px-4">Date &amp; BIS Week</th>
               <th className="py-3 px-4">Customer / Dept</th>
               <th className="py-3 px-4">Products &amp; Samples</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4">Reviewer</th>
+              <th className="py-3 px-4">Assigned To &amp; Testing</th>
+              <th className="py-3 px-4">Request Status</th>
+              <th className="py-3 px-4">Reviewed By</th>
               <th className="py-3 px-4 text-right">Action</th>
             </tr>
           </thead>
@@ -213,10 +265,16 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
             {rows.map((r) => {
               const meta = SERVICE_REQUEST_STATUS_META[r.status];
               const samples = r.samples || [];
+              const myTasks = getTesterTasksForRequest(r);
+              const hasPendingTask = myTasks.some((t) => t.isPending);
+              const hasReturnedTask = myTasks.some((t) => t.status === 'returned');
               return (
                 <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                    {r.request_number}
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <div className="font-mono font-bold text-slate-900">{r.request_number}</div>
+                    <div className="text-[11px] text-slate-500">
+                      Requested by: <strong className="text-slate-700">{r.created_by_name}</strong>
+                    </div>
                   </td>
                   <td className="py-3.5 px-4 whitespace-nowrap">
                     <div className="font-semibold text-slate-800">{formatDateDDMMYYYY(r.request_date)}</div>
@@ -233,6 +291,42 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                     <div className="text-[11px] text-slate-500">
                       {samples.map((s) => s.product_type).join(', ') || '—'}
                     </div>
+                  </td>
+                  <td className="py-3.5 px-4 min-w-[210px]">
+                    {samples.length === 0 ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <div className="space-y-1">
+                        {samples.map((s) => {
+                          const hasChem = (s.chemical_tests?.length || 0) > 0;
+                          const hasMech = (s.mechanical_tests?.length || 0) > 0;
+                          const chemName = s.chemical_tester_name || (!s.mechanical_tester_name ? s.assigned_tester_name : null);
+                          const mechName = s.mechanical_tester_name || (!s.chemical_tester_name ? s.assigned_tester_name : null);
+                          return (
+                            <div key={s.id} className="text-[11px] leading-snug">
+                              {hasChem && (
+                                <div>
+                                  <span className="font-semibold text-blue-700">Chem:</span>{' '}
+                                  <span className="text-slate-800 font-medium">{chemName || 'Unassigned'}</span>
+                                  {chemName && (
+                                    <span className="text-slate-500"> ({formatCatStatus(s.chemical_testing_status)})</span>
+                                  )}
+                                </div>
+                              )}
+                              {hasMech && (
+                                <div>
+                                  <span className="font-semibold text-emerald-700">Mech:</span>{' '}
+                                  <span className="text-slate-800 font-medium">{mechName || 'Unassigned'}</span>
+                                  {mechName && (
+                                    <span className="text-slate-500"> ({formatCatStatus(s.mechanical_testing_status)})</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 whitespace-nowrap">
                     {(() => {
@@ -260,22 +354,44 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedRequest(r)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                        isTechManager && (r.status === 'pending_review' || r.status === 'approved')
-                          ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                          : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      {isTechManager && r.status === 'pending_review'
-                        ? 'Review Feasibility'
-                        : isTechManager && r.status === 'approved'
-                        ? 'Allocate Work'
-                        : 'View Details'}
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRequest(r)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          isTechManager && (r.status === 'pending_review' || r.status === 'approved')
+                            ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                            : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {isTechManager && r.status === 'pending_review'
+                          ? 'Review Feasibility'
+                          : isTechManager && r.status === 'approved'
+                          ? 'Allocate Work'
+                          : 'View Details'}
+                      </button>
+                      {isTester && myTasks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenTesterResult(r)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                            hasPendingTask
+                              ? hasReturnedTask
+                                ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
+                              : 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          <FlaskConical className="w-3.5 h-3.5" />
+                          {hasPendingTask
+                            ? hasReturnedTask
+                              ? 'Correct & Submit Result'
+                              : 'Submit Result'
+                            : 'View Results'}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -322,12 +438,22 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
             ))}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
           <span>Pending Review: <strong>{counts.pending_review}</strong></span>
           <span>&bull;</span>
           <span>Approved: <strong>{counts.approved}</strong></span>
           <span>&bull;</span>
-          <span>Assigned: <strong>{counts.assigned}</strong></span>
+          <span>All Assigned (Plant): <strong>{counts.assigned}</strong></span>
+          <span>&bull;</span>
+          <span className="text-emerald-700 font-semibold">Completed: <strong>{counts.completed}</strong></span>
+          {isTester && (
+            <>
+              <span>&bull;</span>
+              <span className="text-blue-700 font-semibold">
+                Assigned to Me: <strong>{myAssignedPendingCount}</strong>
+              </span>
+            </>
+          )}
           <button
             type="button"
             onClick={() => guardAndRun(() => loadData(false))}
@@ -414,8 +540,10 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
             <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
               <Briefcase className="w-8 h-8 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-slate-700">No work currently assigned to you</p>
-              <p className="text-xs text-slate-500">
-                Approved requests allocated by the Technical Manager will appear here automatically.
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                {counts.assigned > 0
+                  ? `There ${counts.assigned === 1 ? 'is' : 'are'} ${counts.assigned} plant-wide assigned request${counts.assigned === 1 ? '' : 's'} in All Requests, currently allotted to other Testers. Only samples specifically assigned to you appear here.`
+                  : 'Approved requests allocated to you by the Technical Manager will appear here automatically.'}
               </p>
             </div>
           ) : (
@@ -467,7 +595,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                       ? sample.mechanical_tests.map((k) => MECH_MAP[k] || k)
                       : sample.chemical_tests.map((k) => CHEM_MAP[k] || k);
 
-                    const isNew = st === 'pending';
+                    const isNew = st === 'pending' || st === 'not_required';
                     const isReturned = st === 'returned';
                     const isSubmittedOrDone =
                       st === 'submitted' || st === 'tech_approved' || st === 'completed';
@@ -536,7 +664,7 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadgeCls}`}
                           >
-                            {st === 'pending' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
+                            {st === 'pending' || st === 'not_required' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
                           </span>
                           {(sample.allotment_remarks || sample.special_instructions) && (
                             <div className="text-[11px] text-slate-600 mt-1">
@@ -639,6 +767,78 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
               });
             })()
           )}
+        </div>
+      )}
+
+      {taskPickerRequest && isTester && user?.id && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Select Sample &amp; Testing Category ({taskPickerRequest.request_number})
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Multiple assigned testing tasks found. Choose the specific task to open.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTaskPickerRequest(null)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+            <div className="p-4 space-y-2.5 max-h-[65vh] overflow-y-auto">
+              {(taskPickerRequest.samples || []).flatMap((s) =>
+                getApplicableBenchForms(s, user.id).map((ft) => {
+                  const st =
+                    ft === 'mechanical'
+                      ? s.mechanical_testing_status || 'pending'
+                      : s.chemical_testing_status || 'pending';
+                  const isPending = isCategoryStatusPending(st);
+                  return (
+                    <div
+                      key={`${s.id}-${ft}`}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/60"
+                    >
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-mono font-bold text-blue-800">
+                          {s.sample_code_no || s.sample_lab_id || s.id.slice(0, 8)} &bull; {s.product_type}
+                        </div>
+                        <div className="font-semibold text-slate-800">
+                          {ft === 'mechanical'
+                            ? 'Mechanical Testing'
+                            : ft === 'chemical_ppc'
+                            ? 'Chemical Analysis (PPC)'
+                            : 'Chemical Analysis (OPC)'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Status: {st === 'pending' || st === 'not_required' ? 'Newly Assigned' : st.replace(/_/g, ' ')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTaskPickerRequest(null);
+                          setActiveBenchTarget({ sampleId: s.id, formType: ft });
+                          setSubTab('my_assigned');
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 ${
+                          isPending
+                            ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                            : 'border border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {isPending ? 'Open Result Form' : 'View Results'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       )}
 

@@ -40,7 +40,7 @@ export async function GET(request: Request) {
           return noStoreJson({
             success: true,
             tableMissing: true,
-            counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, rejected: 0, my_assigned: 0 },
+            counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, completed: 0, rejected: 0, my_assigned: 0 },
           });
         }
         return noStoreJson({ success: false, error: reqErr.message }, { status: 500 });
@@ -51,6 +51,7 @@ export async function GET(request: Request) {
         clarification_required: 0,
         approved: 0,
         assigned: 0,
+        completed: 0,
         rejected: 0,
         my_assigned: 0,
       };
@@ -111,7 +112,7 @@ export async function GET(request: Request) {
           tableMissing: true,
           requests: [],
           testers: [],
-          counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, rejected: 0, my_assigned: 0 },
+          counts: { pending_review: 0, clarification_required: 0, approved: 0, assigned: 0, completed: 0, rejected: 0, my_assigned: 0 },
         });
       }
       return noStoreJson({ success: false, error: reqRes.error.message }, { status: 500 });
@@ -129,11 +130,30 @@ export async function GET(request: Request) {
       samples: samplesByReq.get(r.id) || [],
     }));
 
+    // Idempotent reconciliation: if an assigned request already has all samples completed
+    // (e.g., transient RPC failure after final QA approval), safely retry completion check.
+    for (const r of requests) {
+      if (
+        r.status === 'assigned' &&
+        Array.isArray(r.samples) &&
+        r.samples.length > 0 &&
+        r.samples.every((s: any) => s.allocation_status === 'completed')
+      ) {
+        const { data: compRes, error: compErr } = await supabase.rpc('ct_try_complete_service_request', {
+          p_request_id: r.id,
+        });
+        if (!compErr && compRes?.completed) {
+          r.status = 'completed';
+        }
+      }
+    }
+
     const counts = {
       pending_review: 0,
       clarification_required: 0,
       approved: 0,
       assigned: 0,
+      completed: 0,
       rejected: 0,
       my_assigned: 0,
     };

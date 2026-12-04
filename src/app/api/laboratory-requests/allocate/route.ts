@@ -213,6 +213,14 @@ export async function POST(request: Request) {
       const primaryLegacyTesterId = chemTesterId || mechTesterId;
       const primaryLegacyTesterName = chemTesterName || mechTesterName;
 
+      const resolveCategoryStatus = (hasTests: boolean, existingStatus?: string | null) => {
+        if (!hasTests) return 'not_required';
+        if (!existingStatus || existingStatus === 'not_required') return 'pending';
+        return existingStatus;
+      };
+      const nextChemStatus = resolveCategoryStatus(hasChem, existingSample.chemical_testing_status);
+      const nextMechStatus = resolveCategoryStatus(hasMech, existingSample.mechanical_testing_status);
+
       const { data: updatedSample, error: updSampleErr } = await supabase
         .from('laboratory_request_samples')
         .update({
@@ -224,6 +232,8 @@ export async function POST(request: Request) {
           chemical_tester_name: chemTesterName,
           mechanical_tester_id: mechTesterId,
           mechanical_tester_name: mechTesterName,
+          chemical_testing_status: nextChemStatus,
+          mechanical_testing_status: nextMechStatus,
           allotted_by_id: auth.session.sub,
           allotted_by_name: auth.session.fullName || 'Technical Manager',
           allotted_at: nowIso,

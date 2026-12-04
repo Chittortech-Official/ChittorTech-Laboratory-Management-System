@@ -108,6 +108,11 @@ export const SERVICE_REQUEST_STATUS_META: Record<
   },
   assigned: {
     label: 'Assigned',
+    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-300',
+    dotClass: 'bg-indigo-600',
+  },
+  completed: {
+    label: 'Completed',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
     dotClass: 'bg-emerald-600',
   },

@@ -250,6 +250,15 @@ export async function POST(
             .from('laboratory_request_samples')
             .update(patch)
             .eq('id', sampleRow.id);
+
+          if (action === 'qa_approve' && existingRecord.request_id) {
+            const { error: compErr } = await supabase.rpc('ct_try_complete_service_request', {
+              p_request_id: existingRecord.request_id,
+            });
+            if (compErr && compErr.code !== 'PGRST202') {
+              console.warn('ct_try_complete_service_request warning:', compErr.message);
+            }
+          }
         }
       }
     }

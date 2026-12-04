@@ -246,7 +246,8 @@ export type ServiceRequestStatus =
   | 'clarification_required'
   | 'rejected'
   | 'approved'
-  | 'assigned';
+  | 'assigned'
+  | 'completed';
 
 export interface SampleAllocationHistoryEntry {
   sample_code_no?: string | null;
