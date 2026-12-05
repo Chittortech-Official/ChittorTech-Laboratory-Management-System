@@ -261,6 +261,18 @@ export interface SampleAllocationHistoryEntry {
   remarks?: string | null;
 }
 
+export interface SampleCategoryRecordSummary {
+  record_id: string;
+  bench_form_type: 'chemical' | 'mechanical';
+  workflow_status: WorkflowStatus;
+  revision_number: number;
+  return_remarks?: string | null;
+  last_returned_by_name?: string | null;
+  last_returned_by_role?: string | null;
+  last_returned_at?: string | null;
+  resubmitted_at?: string | null;
+}
+
 export interface LaboratoryRequestSample {
   id: string;
   request_id: string;
@@ -292,6 +304,13 @@ export interface LaboratoryRequestSample {
   chemical_date_of_testing_complete?: string | null;
   mechanical_date_of_testing?: string | null;
   mechanical_date_of_testing_complete?: string | null;
+  // Independent category-specific planned schedules
+  chemical_start_date?: string | null;
+  chemical_expected_completion_date?: string | null;
+  mechanical_start_date?: string | null;
+  mechanical_expected_completion_date?: string | null;
+  chemical_record_summary?: SampleCategoryRecordSummary | null;
+  mechanical_record_summary?: SampleCategoryRecordSummary | null;
   test_certificate_no?: string | null;
   test_certificate_date?: string | null;
   date_of_sample_disposal?: string | null;

@@ -55,10 +55,21 @@ export async function GET(request: Request) {
         completed: 0,
         rejected: 0,
         my_assigned: 0,
+        returned_tests: 0,
       };
       for (const r of reqRows || []) {
         if (r.status in counts) {
           counts[r.status as keyof typeof counts] += 1;
+        }
+      }
+
+      if (auth.role === 'technical_manager' || auth.role === 'qa_manager') {
+        const { count: retSampleCount, error: retErr } = await supabase
+          .from('laboratory_request_samples')
+          .select('id', { count: 'exact', head: true })
+          .or('chemical_testing_status.eq.returned,mechanical_testing_status.eq.returned');
+        if (!retErr) {
+          counts.returned_tests = retSampleCount || 0;
         }
       }
 
@@ -119,6 +130,7 @@ export async function GET(request: Request) {
       completed: 0,
       rejected: 0,
       my_assigned: 0,
+      returned_tests: 0,
     };
     for (const r of allStatuses || []) {
       if (r.status in counts) counts[r.status as keyof typeof counts] += 1;
@@ -134,6 +146,23 @@ export async function GET(request: Request) {
     if (statusParam && statusParam !== 'all') {
       if (statusParam === 'review_queue') {
         reqQuery = reqQuery.in('status', ['pending_review', 'clarification_required', 'approved']);
+      } else if (statusParam === 'returned_tests' && (auth.role === 'technical_manager' || auth.role === 'qa_manager')) {
+        const { data: retSamples } = await supabase
+          .from('laboratory_request_samples')
+          .select('request_id')
+          .or('chemical_testing_status.eq.returned,mechanical_testing_status.eq.returned');
+        const retReqIds = Array.from(new Set((retSamples || []).map((s: any) => s.request_id).filter(Boolean)));
+        if (retReqIds.length === 0) {
+          return noStoreJson({
+            success: true,
+            requests: [],
+            myAssignedRequests: [],
+            testers: [],
+            pagination: buildPaginationMeta(page, pageSize, 0),
+            counts,
+          });
+        }
+        reqQuery = reqQuery.in('id', retReqIds);
       } else {
         reqQuery = reqQuery.eq('status', statusParam);
       }
@@ -181,6 +210,7 @@ export async function GET(request: Request) {
 
     // Fetch ONLY samples belonging to the current page of requests
     const samplesByReq = new Map<string, any[]>();
+    const pageSampleIds: string[] = [];
     if (pageReqIds.length > 0) {
       const { data: pageSamples } = await supabase
         .from('laboratory_request_samples')
@@ -188,15 +218,65 @@ export async function GET(request: Request) {
         .in('request_id', pageReqIds)
         .order('created_at', { ascending: true });
       for (const s of pageSamples || []) {
+        pageSampleIds.push(s.id);
         const list = samplesByReq.get(s.request_id) || [];
         list.push(s);
         samplesByReq.set(s.request_id, list);
       }
     }
 
+    // Batched return/correction metadata enrichment for Technical Manager & QA Manager (zero N+1, excludes drafts)
+    const isManager = auth.role === 'technical_manager' || auth.role === 'qa_manager';
+    const recordSummaryBySampleCat = new Map<string, any>();
+    if (isManager && pageSampleIds.length > 0) {
+      const { data: linkedRecords } = await supabase
+        .from('laboratory_records')
+        .select(
+          'id, request_sample_id, bench_form_type, workflow_status, revision_number, return_remarks, last_returned_by_name, last_returned_by_role, last_returned_at, resubmitted_at, updated_at'
+        )
+        .in('request_sample_id', pageSampleIds)
+        .eq('is_deleted', false)
+        .neq('workflow_status', 'draft')
+        .order('updated_at', { ascending: false });
+
+      for (const rec of linkedRecords || []) {
+        if (!rec.request_sample_id || !rec.bench_form_type) continue;
+        const key = `${rec.request_sample_id}:${rec.bench_form_type}`;
+        if (!recordSummaryBySampleCat.has(key)) {
+          recordSummaryBySampleCat.set(key, {
+            record_id: rec.id,
+            bench_form_type: rec.bench_form_type,
+            workflow_status: rec.workflow_status,
+            revision_number: rec.revision_number ?? 1,
+            return_remarks: rec.return_remarks || null,
+            last_returned_by_name: rec.last_returned_by_name || null,
+            last_returned_by_role: rec.last_returned_by_role || null,
+            last_returned_at: rec.last_returned_at || null,
+            resubmitted_at: rec.resubmitted_at || null,
+          });
+        }
+      }
+    }
+
+    if (isManager) {
+      const { count: retSampleCount } = await supabase
+        .from('laboratory_request_samples')
+        .select('id', { count: 'exact', head: true })
+        .or('chemical_testing_status.eq.returned,mechanical_testing_status.eq.returned');
+      counts.returned_tests = retSampleCount || 0;
+    }
+
     const requests = pageRequests.map((r: any) => ({
       ...r,
-      samples: samplesByReq.get(r.id) || [],
+      samples: (samplesByReq.get(r.id) || []).map((s: any) =>
+        isManager
+          ? {
+              ...s,
+              chemical_record_summary: recordSummaryBySampleCat.get(`${s.id}:chemical`) || null,
+              mechanical_record_summary: recordSummaryBySampleCat.get(`${s.id}:mechanical`) || null,
+            }
+          : s
+      ),
     }));
 
     // Database-level filtered My Assigned Work for Testers (never hidden by All Requests pagination)

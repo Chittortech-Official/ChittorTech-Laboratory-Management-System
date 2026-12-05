@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { noStoreJson } from '@/lib/auth/adminGuard';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
-import { computeAllocationProgress } from '@/lib/laboratory/serviceRequestConstants';
+import { computeAllocationProgress, isValidCalendarIsoDate } from '@/lib/laboratory/serviceRequestConstants';
 
 export const dynamic = 'force-dynamic';
 
@@ -135,7 +135,14 @@ export async function POST(request: Request) {
       const dateOfReceipt = String(alloc?.date_of_receipt || '').trim();
       const chemTesterId = String(alloc?.chemical_tester_id || '').trim() || null;
       const mechTesterId = String(alloc?.mechanical_tester_id || '').trim() || null;
-      const expectedDate = String(alloc?.expected_completion_date || '').trim() || null;
+      const chemStartDate = String(alloc?.chemical_start_date || '').trim() || null;
+      const chemExpectedDate = String(alloc?.chemical_expected_completion_date || '').trim() || null;
+      const mechStartDate = String(alloc?.mechanical_start_date || '').trim() || null;
+      const mechExpectedDate = String(alloc?.mechanical_expected_completion_date || '').trim() || null;
+      const expectedDate =
+        String(alloc?.expected_completion_date || '').trim() ||
+        existingSample.expected_completion_date ||
+        null;
       const remarks = typeof alloc?.allotment_remarks === 'string' ? alloc.allotment_remarks.trim() : null;
 
       if (!sampleDescription || !givenBy || !dateOfReceipt) {
@@ -144,6 +151,28 @@ export async function POST(request: Request) {
             success: false,
             error: `Sample "${sampleCodeNo}": Description of Sample, Given By, and Date of Receipt are mandatory.`,
           },
+          { status: 400 }
+        );
+      }
+
+      if (!isValidCalendarIsoDate(dateOfReceipt)) {
+        return noStoreJson(
+          {
+            success: false,
+            error: `Sample "${sampleCodeNo}": Date of Receipt must be a valid YYYY-MM-DD calendar date.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (
+        (chemStartDate && !isValidCalendarIsoDate(chemStartDate)) ||
+        (chemExpectedDate && !isValidCalendarIsoDate(chemExpectedDate)) ||
+        (mechStartDate && !isValidCalendarIsoDate(mechStartDate)) ||
+        (mechExpectedDate && !isValidCalendarIsoDate(mechExpectedDate))
+      ) {
+        return noStoreJson(
+          { success: false, error: `Sample "${sampleCodeNo}": Schedule dates must be valid YYYY-MM-DD calendar dates.` },
           { status: 400 }
         );
       }
@@ -160,6 +189,58 @@ export async function POST(request: Request) {
       if (mechTesterId && !hasMech) {
         return noStoreJson(
           { success: false, error: `Sample "${sampleCodeNo}" has no Mechanical tests requested.` },
+          { status: 400 }
+        );
+      }
+      if (!hasChem && (chemStartDate || chemExpectedDate)) {
+        return noStoreJson(
+          { success: false, error: `Sample "${sampleCodeNo}" has no Chemical tests requested for Chemical scheduling.` },
+          { status: 400 }
+        );
+      }
+      if (!hasMech && (mechStartDate || mechExpectedDate)) {
+        return noStoreJson(
+          { success: false, error: `Sample "${sampleCodeNo}" has no Mechanical tests requested for Mechanical scheduling.` },
+          { status: 400 }
+        );
+      }
+      if (hasChem && (chemTesterId || chemStartDate || chemExpectedDate)) {
+        if (!chemStartDate || !chemExpectedDate) {
+          return noStoreJson(
+            {
+              success: false,
+              error: `Sample "${sampleCodeNo}": Both Chemical Testing Start Date and Chemical Expected Completion Date are required.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+      if (hasMech && (mechTesterId || mechStartDate || mechExpectedDate)) {
+        if (!mechStartDate || !mechExpectedDate) {
+          return noStoreJson(
+            {
+              success: false,
+              error: `Sample "${sampleCodeNo}": Both Mechanical Testing Start Date and Mechanical Expected Completion Date are required.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+      if (chemStartDate && chemExpectedDate && chemExpectedDate < chemStartDate) {
+        return noStoreJson(
+          {
+            success: false,
+            error: `Sample "${sampleCodeNo}": Chemical Expected Completion Date cannot precede Chemical Start Date.`,
+          },
+          { status: 400 }
+        );
+      }
+      if (mechStartDate && mechExpectedDate && mechExpectedDate < mechStartDate) {
+        return noStoreJson(
+          {
+            success: false,
+            error: `Sample "${sampleCodeNo}": Mechanical Expected Completion Date cannot precede Mechanical Start Date.`,
+          },
           { status: 400 }
         );
       }
@@ -232,6 +313,10 @@ export async function POST(request: Request) {
           chemical_tester_name: chemTesterName,
           mechanical_tester_id: mechTesterId,
           mechanical_tester_name: mechTesterName,
+          chemical_start_date: hasChem ? chemStartDate : null,
+          chemical_expected_completion_date: hasChem ? chemExpectedDate : null,
+          mechanical_start_date: hasMech ? mechStartDate : null,
+          mechanical_expected_completion_date: hasMech ? mechExpectedDate : null,
           chemical_testing_status: nextChemStatus,
           mechanical_testing_status: nextMechStatus,
           allotted_by_id: auth.session.sub,

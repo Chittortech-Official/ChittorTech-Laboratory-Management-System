@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   FilePlus,
   ClipboardCheck,
@@ -12,8 +12,9 @@ import {
   AlertCircle,
   FlaskConical,
   Hammer,
+  RotateCcw,
 } from 'lucide-react';
-import { BenchFormType, LabRole, LaboratoryServiceRequest, UserProfile } from '@/types';
+import { BenchFormType, LabRole, LaboratoryRecord, LaboratoryServiceRequest, SampleCategoryRecordSummary, UserProfile } from '@/types';
 import {
   CHEMICAL_TEST_OPTIONS,
   computeAllocationProgress,
@@ -26,11 +27,13 @@ import {
   isCategoryStatusPending,
 } from '@/lib/laboratory/benchDataEngine';
 import { formatDateDDMMYYYY } from '@/lib/laboratory/exportService';
+import { getWorkflowStatusMeta } from '@/lib/laboratory/approvalWorkflow';
 import { useWorkflowSync } from '@/lib/realtime/workflowSync';
 import { TestRequestForm } from './TestRequestForm';
 import { ActiveTesterOption, FeasibilityReviewModal } from './FeasibilityReviewModal';
 import { BenchDataWorkspace } from './bench/BenchDataWorkspace';
 import { UnsavedChangesModal, useGuardedNavigation } from './bench/UnsavedChangesModal';
+import { ApprovalTimelineModal } from './ApprovalTimelineModal';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 
 interface LaboratoryRequestsViewProps {
@@ -39,7 +42,7 @@ interface LaboratoryRequestsViewProps {
   onCountsUpdated?: (pendingCount: number) => void;
 }
 
-type RequestsSubTab = 'new_request' | 'review_queue' | 'all_requests' | 'my_assigned';
+type RequestsSubTab = 'new_request' | 'review_queue' | 'returned_tests' | 'all_requests' | 'my_assigned';
 
 const MECH_MAP = Object.fromEntries(MECHANICAL_TEST_OPTIONS.map((t) => [t.key, t.label]));
 const CHEM_MAP = Object.fromEntries(CHEMICAL_TEST_OPTIONS.map((t) => [t.key, t.label]));
@@ -85,11 +88,22 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
     completed: 0,
     rejected: 0,
     my_assigned: 0,
+    returned_tests: 0,
   });
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<LaboratoryServiceRequest | null>(null);
+  const activeSelectedRequest = useMemo(() => {
+    if (!selectedRequest) return null;
+    return (
+      requests.find((r) => r.id === selectedRequest.id) ??
+      myAssignedRequests.find((r) => r.id === selectedRequest.id) ??
+      selectedRequest
+    );
+  }, [requests, myAssignedRequests, selectedRequest]);
+  const [timelineRecord, setTimelineRecord] = useState<LaboratoryRecord | null>(null);
+  const [loadingTimelineId, setLoadingTimelineId] = useState<string | null>(null);
   const [taskPickerRequest, setTaskPickerRequest] = useState<LaboratoryServiceRequest | null>(null);
   const [activeBenchTarget, setActiveBenchTarget] = useState<{
     sampleId: string;
@@ -114,6 +128,9 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
           page: String(page),
           pageSize: String(pageSize),
         });
+        if (subTab === 'returned_tests' && (isTechManager || isQaManager)) {
+          qs.set('status', 'returned_tests');
+        }
         if (debouncedSearch) qs.set('search', debouncedSearch);
         const res = await fetch(`/api/laboratory-requests?${qs.toString()}`, { cache: 'no-store' });
         const data = await res.json();
@@ -131,7 +148,9 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         if (data.counts) {
           setCounts(data.counts);
           const attention = isTechManager
-            ? (data.counts.pending_review || 0) + (data.counts.approved || 0)
+            ? (data.counts.pending_review || 0) +
+              (data.counts.approved || 0) +
+              (data.counts.returned_tests || 0)
             : isTester
             ? data.counts.my_assigned || 0
             : data.counts.pending_review || 0;
@@ -143,8 +162,25 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         if (!silent) setLoading(false);
       }
     },
-    [isTechManager, isTester, onCountsUpdated, page, pageSize, debouncedSearch]
+    [isTechManager, isQaManager, isTester, onCountsUpdated, page, pageSize, debouncedSearch, subTab]
   );
+
+  const handleOpenReturnHistory = async (recordId: string) => {
+    setLoadingTimelineId(recordId);
+    try {
+      const res = await fetch(`/api/approvals?recordId=${encodeURIComponent(recordId)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data.success && data.record) {
+        setTimelineRecord(data.record);
+      } else {
+        setError(data.error || 'Unable to load return history for this record.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load return history.');
+    } finally {
+      setLoadingTimelineId(null);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -191,6 +227,13 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
       label: 'Review of Test Request',
       icon: <ClipboardCheck className="w-3.5 h-3.5" />,
       badge: reviewQueue.length,
+      visible: isTechManager || isQaManager,
+    },
+    {
+      id: 'returned_tests',
+      label: 'Returned Tests',
+      icon: <RotateCcw className="w-3.5 h-3.5" />,
+      badge: counts.returned_tests || 0,
       visible: isTechManager || isQaManager,
     },
     {
@@ -333,8 +376,28 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                                   <span className="font-semibold text-blue-700">Chem:</span>{' '}
                                   <span className="text-slate-800 font-medium">{chemName || 'Unassigned'}</span>
                                   {chemName && (
-                                    <span className="text-slate-500"> ({formatCatStatus(s.chemical_testing_status)})</span>
+                                    <span className={s.chemical_testing_status === 'returned' ? 'text-rose-700 font-semibold' : 'text-slate-500'}>
+                                      {' '}({formatCatStatus(s.chemical_testing_status)})
+                                    </span>
                                   )}
+                                  {(isTechManager || isQaManager) &&
+                                    (s.chemical_testing_status === 'returned' || s.chemical_record_summary?.last_returned_by_role === 'qa_manager') &&
+                                    s.chemical_record_summary && (
+                                      <div className="mt-1 pl-2 border-l-2 border-rose-300 space-y-0.5">
+                                        {s.chemical_record_summary.return_remarks && (
+                                          <div className="text-[10px] text-rose-800 line-clamp-2">
+                                            &ldquo;{s.chemical_record_summary.return_remarks}&rdquo;
+                                          </div>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenReturnHistory(s.chemical_record_summary!.record_id)}
+                                          className="text-[10px] font-semibold text-blue-700 hover:underline"
+                                        >
+                                          {loadingTimelineId === s.chemical_record_summary.record_id ? 'Loading...' : 'View Return History'}
+                                        </button>
+                                      </div>
+                                    )}
                                 </div>
                               )}
                               {hasMech && (
@@ -342,8 +405,28 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                                   <span className="font-semibold text-emerald-700">Mech:</span>{' '}
                                   <span className="text-slate-800 font-medium">{mechName || 'Unassigned'}</span>
                                   {mechName && (
-                                    <span className="text-slate-500"> ({formatCatStatus(s.mechanical_testing_status)})</span>
+                                    <span className={s.mechanical_testing_status === 'returned' ? 'text-rose-700 font-semibold' : 'text-slate-500'}>
+                                      {' '}({formatCatStatus(s.mechanical_testing_status)})
+                                    </span>
                                   )}
+                                  {(isTechManager || isQaManager) &&
+                                    (s.mechanical_testing_status === 'returned' || s.mechanical_record_summary?.last_returned_by_role === 'qa_manager') &&
+                                    s.mechanical_record_summary && (
+                                      <div className="mt-1 pl-2 border-l-2 border-rose-300 space-y-0.5">
+                                        {s.mechanical_record_summary.return_remarks && (
+                                          <div className="text-[10px] text-rose-800 line-clamp-2">
+                                            &ldquo;{s.mechanical_record_summary.return_remarks}&rdquo;
+                                          </div>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenReturnHistory(s.mechanical_record_summary!.record_id)}
+                                          className="text-[10px] font-semibold text-blue-700 hover:underline"
+                                        >
+                                          {loadingTimelineId === s.mechanical_record_summary.record_id ? 'Loading...' : 'View Return History'}
+                                        </button>
+                                      </div>
+                                    )}
                                 </div>
                               )}
                             </div>
@@ -528,6 +611,171 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         </div>
       )}
 
+      {/* 2b. Returned Tests Monitoring Queue (Technical Manager & QA Manager) */}
+      {subTab === 'returned_tests' && (isTechManager || isQaManager) && (() => {
+        const returnedRows: {
+          request: LaboratoryServiceRequest;
+          sample: NonNullable<LaboratoryServiceRequest['samples']>[number];
+          category: 'Chemical' | 'Mechanical';
+          testerName: string;
+          summary: SampleCategoryRecordSummary | null;
+        }[] = [];
+
+        for (const req of requests) {
+          for (const s of req.samples || []) {
+            if (
+              s.chemical_testing_status === 'returned' ||
+              s.chemical_record_summary?.workflow_status === 'returned_for_correction' ||
+              s.chemical_record_summary?.last_returned_by_role === 'qa_manager'
+            ) {
+              returnedRows.push({
+                request: req,
+                sample: s,
+                category: 'Chemical',
+                testerName: s.chemical_tester_name || s.assigned_tester_name || 'Unassigned',
+                summary: s.chemical_record_summary || null,
+              });
+            }
+            if (
+              s.mechanical_testing_status === 'returned' ||
+              s.mechanical_record_summary?.workflow_status === 'returned_for_correction' ||
+              s.mechanical_record_summary?.last_returned_by_role === 'qa_manager'
+            ) {
+              returnedRows.push({
+                request: req,
+                sample: s,
+                category: 'Mechanical',
+                testerName: s.mechanical_tester_name || s.assigned_tester_name || 'Unassigned',
+                summary: s.mechanical_record_summary || null,
+              });
+            }
+          }
+        }
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Returned Testing Records (QA &amp; Technical Monitoring)</h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Read-only visibility of testing categories returned for correction, QA Manager comments, assigned Tester, and resubmission status.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search request #, customer, dept..."
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 w-full sm:w-64 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            {loading ? (
+              <div className="p-10 text-center text-xs text-slate-500">Loading returned testing records...</div>
+            ) : returnedRows.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <RotateCcw className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700">No returned testing records found.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      <th className="py-3 px-4">Request / Sample ID</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Assigned Tester</th>
+                      <th className="py-3 px-4">Returned By &amp; Date</th>
+                      <th className="py-3 px-4 min-w-[240px]">QA Manager Return Remarks</th>
+                      <th className="py-3 px-4">Correction Status</th>
+                      <th className="py-3 px-4 text-right">History</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {returnedRows.map(({ request: req, sample: s, category, testerName, summary }) => {
+                      const wfMeta = summary?.workflow_status
+                        ? getWorkflowStatusMeta({ workflow_status: summary.workflow_status })
+                        : null;
+                      const returnedAtFormatted = summary?.last_returned_at
+                        ? new Date(summary.last_returned_at).toLocaleString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          })
+                        : '—';
+                      return (
+                        <tr key={`${s.id}-${category}`} className="hover:bg-slate-50/70 align-top">
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="font-mono font-bold text-slate-900">{req.request_number}</div>
+                            <div className="font-mono text-[11px] font-semibold text-blue-700">
+                              {s.sample_code_no || s.sample_lab_id || 'Pending Code'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{s.product_type}</div>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                category === 'Chemical'
+                                  ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {category} Testing
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{testerName}</td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="font-semibold text-slate-800">
+                              {summary?.last_returned_by_name || 'QA Manager'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{returnedAtFormatted}</div>
+                          </td>
+                          <td className="py-3 px-4 max-w-md">
+                            <p className="text-xs text-slate-800 whitespace-pre-wrap break-words">
+                              {summary?.return_remarks || 'No return remarks recorded.'}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            {wfMeta ? (
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${wfMeta.badgeClass}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${wfMeta.dotClass}`} />
+                                {wfMeta.label}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-rose-50 text-rose-800 border-rose-200">
+                                Returned for Correction
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {summary?.record_id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReturnHistory(summary.record_id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                {loadingTimelineId === summary.record_id ? 'Loading...' : 'View Return History'}
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Unavailable</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* 3. All Requests */}
       {subTab === 'all_requests' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -701,10 +949,46 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
                               ? formatDateDDMMYYYY(sample.assignment_date)
                               : '—'}
                           </div>
-                          {sample.expected_completion_date && (
-                            <div className="text-[11px] text-blue-700 font-mono">
-                              Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
-                            </div>
+                          {!isMechSec ? (
+                            <>
+                              {sample.chemical_start_date && (
+                                <div className="text-[11px] text-emerald-700 font-mono">
+                                  Chem Start: {formatDateDDMMYYYY(sample.chemical_start_date)}
+                                </div>
+                              )}
+                              {sample.chemical_expected_completion_date ? (
+                                <div className="text-[11px] text-emerald-800 font-mono font-semibold">
+                                  Chem Due: {formatDateDDMMYYYY(sample.chemical_expected_completion_date)}
+                                </div>
+                              ) : (
+                                !sample.chemical_start_date &&
+                                sample.expected_completion_date && (
+                                  <div className="text-[11px] text-slate-500 font-mono">
+                                    Legacy Shared Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
+                                  </div>
+                                )
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {sample.mechanical_start_date && (
+                                <div className="text-[11px] text-blue-700 font-mono">
+                                  Mech Start: {formatDateDDMMYYYY(sample.mechanical_start_date)}
+                                </div>
+                              )}
+                              {sample.mechanical_expected_completion_date ? (
+                                <div className="text-[11px] text-blue-800 font-mono font-semibold">
+                                  Mech Due: {formatDateDDMMYYYY(sample.mechanical_expected_completion_date)}
+                                </div>
+                              ) : (
+                                !sample.mechanical_start_date &&
+                                sample.expected_completion_date && (
+                                  <div className="text-[11px] text-slate-500 font-mono">
+                                    Legacy Shared Due: {formatDateDDMMYYYY(sample.expected_completion_date)}
+                                  </div>
+                                )
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="py-3 px-4">
@@ -889,14 +1173,24 @@ export const LaboratoryRequestsView: React.FC<LaboratoryRequestsViewProps> = ({
         </div>
       )}
 
-      {selectedRequest && (
+      {activeSelectedRequest && (
         <FeasibilityReviewModal
-          request={selectedRequest}
+          request={activeSelectedRequest}
           userRole={role}
           userName={user?.fullName || 'QA User'}
           testers={testers}
           onClose={() => setSelectedRequest(null)}
           onUpdated={() => loadData(true)}
+        />
+      )}
+
+      {timelineRecord && user && (
+        <ApprovalTimelineModal
+          record={timelineRecord}
+          userRole={role}
+          userId={user.id}
+          onClose={() => setTimelineRecord(null)}
+          onTransitionComplete={() => loadData(true)}
         />
       )}
 

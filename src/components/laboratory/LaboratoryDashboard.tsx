@@ -95,7 +95,9 @@ export const LaboratoryDashboard: React.FC<LaboratoryDashboardProps> = ({
         if (reqData?.counts) {
           const badge =
             user?.role === 'technical_manager'
-              ? (reqData.counts.pending_review || 0) + (reqData.counts.approved || 0)
+              ? (reqData.counts.pending_review || 0) +
+                (reqData.counts.approved || 0) +
+                (reqData.counts.returned_tests || 0)
               : user?.role === 'tester'
                 ? reqData.counts.my_assigned || 0
                 : reqData.counts.pending_review || 0;

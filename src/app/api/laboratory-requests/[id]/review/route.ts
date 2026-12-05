@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireActiveUserSession } from '@/lib/auth/session';
 import { noStoreJson } from '@/lib/auth/adminGuard';
 import { insertAuditLog } from '@/lib/laboratory/auditHelper';
+import { isValidCalendarIsoDate } from '@/lib/laboratory/serviceRequestConstants';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,21 @@ export async function POST(
       return noStoreJson({ success: false, error: 'Invalid review action. Use approve, reject, or clarify.' }, { status: 400 });
     }
 
-    const reviewDate = String(body?.review_date || new Date().toISOString().split('T')[0]).trim();
+    const rawReviewDate = typeof body?.review_date === 'string' ? body.review_date.trim() : '';
+    if (action === 'approve') {
+      if (!rawReviewDate || !isValidCalendarIsoDate(rawReviewDate)) {
+        return noStoreJson(
+          { success: false, error: 'A valid Date of Review (YYYY-MM-DD) is required before approving the request.' },
+          { status: 400 }
+        );
+      }
+    } else if (rawReviewDate && !isValidCalendarIsoDate(rawReviewDate)) {
+      return noStoreJson(
+        { success: false, error: 'Invalid Date of Review format. Use a valid YYYY-MM-DD calendar date.' },
+        { status: 400 }
+      );
+    }
+    const reviewDate = rawReviewDate || new Date().toISOString().split('T')[0];
     const manpower = body?.manpower_available;
     const equipment = body?.equipment_status;
     const reagents = body?.reagents_available;
@@ -69,14 +84,27 @@ export async function POST(
     }
 
     if (action === 'approve') {
-      const hasResourceLimitation = manpower === 'No' || equipment === 'Not OK' || reagents === 'No';
+      const unavailableResources: string[] = [];
+      if (manpower === 'No') unavailableResources.push('Manpower unavailable (No)');
+      if (equipment === 'Not OK') unavailableResources.push('Test equipment status is Not OK');
+      if (reagents === 'No') unavailableResources.push('Reagents / CRM / Chemicals unavailable (No)');
+      if (unavailableResources.length > 0) {
+        return noStoreJson(
+          {
+            success: false,
+            error: `Cannot approve request while mandatory resources are unavailable: ${unavailableResources.join(', ')}. Use Reject Request or Return for Clarification instead.`,
+          },
+          { status: 400 }
+        );
+      }
+
       const hasDeviationOrOutsourcing = outsourcing === 'Yes' || methodDeviation === 'Yes';
-      if ((hasResourceLimitation || hasDeviationOrOutsourcing) && remarks.length < 5) {
+      if (hasDeviationOrOutsourcing && remarks.length < 5) {
         return noStoreJson(
           {
             success: false,
             error:
-              'Please document resolution/alternative arrangements or customer agreement in Remarks before approving with resource limitations, outsourcing, or method deviations.',
+              'Please document resolution/alternative arrangements or customer agreement in Remarks (min 5 characters) before approving with outsourcing or method deviations.',
           },
           { status: 400 }
         );
@@ -106,6 +134,20 @@ export async function POST(
     if (existing.status === 'assigned') {
       return noStoreJson(
         { success: false, error: 'Work has already been allocated for this request.' },
+        { status: 409 }
+      );
+    }
+
+    if (existing.status === 'approved') {
+      return noStoreJson(
+        { success: false, error: 'Feasibility review has already been approved for this request.' },
+        { status: 409 }
+      );
+    }
+
+    if (existing.status === 'completed') {
+      return noStoreJson(
+        { success: false, error: 'This request has already been completed.' },
         { status: 409 }
       );
     }
