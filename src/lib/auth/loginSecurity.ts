@@ -1,7 +1,7 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { extractCookieValue } from '@/lib/auth/session';
 import { getAdminSupabaseClient } from '@/lib/auth/roleStore';
@@ -51,10 +51,6 @@ declare global {
 }
 
 function getStorePath(): string {
-  const nextDir = path.join(process.cwd(), '.next');
-  if (fs.existsSync(nextDir)) {
-    return path.join(nextDir, 'ct-login-security-store.json');
-  }
   return path.join(os.tmpdir(), 'ct-login-security-store.json');
 }
 
