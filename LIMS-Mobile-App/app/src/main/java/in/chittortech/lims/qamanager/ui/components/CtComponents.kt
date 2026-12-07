@@ -81,7 +81,7 @@ fun CtTopBar(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "$userName • QA Manager",
+                        text = userName,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -106,7 +106,7 @@ fun CtTopBar(
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
-                        text = "View",
+                        text = "QA View",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

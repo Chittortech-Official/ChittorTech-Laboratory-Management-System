@@ -26,214 +26,41 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import `in`.chittortech.lims.qamanager.network.ApiResult
-import `in`.chittortech.lims.qamanager.network.ApprovalSummaryCounts
-import `in`.chittortech.lims.qamanager.network.ApprovalTimelineEventItem
 import `in`.chittortech.lims.qamanager.network.LabRecordSummary
-import `in`.chittortech.lims.qamanager.network.LimsDataApi
 import `in`.chittortech.lims.qamanager.network.QaManagerSessionInfo
-import `in`.chittortech.lims.qamanager.network.RequestSummaryCounts
-import `in`.chittortech.lims.qamanager.network.ServiceRequestItem
+import `in`.chittortech.lims.qamanager.ui.QaNavTab
+import `in`.chittortech.lims.qamanager.ui.QaPortalUiState
 import `in`.chittortech.lims.qamanager.ui.components.CtTopBar
-import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-private enum class QaNavTab(val label: String, val icon: ImageVector) {
-    DASHBOARD("Dashboard", Icons.Outlined.Dashboard),
-    REQUESTS("Requests", Icons.AutoMirrored.Outlined.Assignment),
-    RECORDS("Records", Icons.Outlined.FolderOpen),
-    ANALYTICS("Analytics", Icons.Outlined.Analytics),
-    PROFILE("Profile", Icons.Outlined.Person),
+private fun QaNavTab.icon(): ImageVector = when (this) {
+    QaNavTab.DASHBOARD -> Icons.Outlined.Dashboard
+    QaNavTab.REQUESTS -> Icons.AutoMirrored.Outlined.Assignment
+    QaNavTab.RECORDS -> Icons.Outlined.FolderOpen
+    QaNavTab.ANALYTICS -> Icons.Outlined.Analytics
+    QaNavTab.PROFILE -> Icons.Outlined.Person
 }
 
 @Composable
 fun MainDashboardShell(
     session: QaManagerSessionInfo,
-    dataApi: LimsDataApi,
-    onSessionInvalid: (String) -> Unit,
+    state: QaPortalUiState,
+    onSelectTab: (QaNavTab) -> Unit,
+    onRefresh: () -> Unit,
+    onRetryDashboard: () -> Unit,
+    onRequestFilterChange: (String) -> Unit,
+    onRetryRequests: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSearchSubmit: () -> Unit,
+    onRetryAnalytics: () -> Unit,
+    onSelectRecord: (LabRecordSummary) -> Unit,
+    onDismissDetail: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(QaNavTab.DASHBOARD) }
-    var refreshNonce by remember { mutableIntStateOf(0) }
-    var lastRefreshedText by remember { mutableStateOf("—") }
-
-    // Dashboard state
-    var dashLoading by remember { mutableStateOf(true) }
-    var dashError by remember { mutableStateOf<String?>(null) }
-    var approvalCounts by remember { mutableStateOf(ApprovalSummaryCounts()) }
-    var requestCounts by remember { mutableStateOf(RequestSummaryCounts()) }
-    var recentRecords by remember { mutableStateOf<List<LabRecordSummary>>(emptyList()) }
-
-    // Requests state
-    var reqLoading by remember { mutableStateOf(false) }
-    var reqError by remember { mutableStateOf<String?>(null) }
-    var reqFilter by remember { mutableStateOf("all") }
-    var requestsList by remember { mutableStateOf<List<ServiceRequestItem>>(emptyList()) }
-
-    // Records state
-    var recLoading by remember { mutableStateOf(false) }
-    var recError by remember { mutableStateOf<String?>(null) }
-    var recSearch by remember { mutableStateOf("") }
-    var recordsList by remember { mutableStateOf<List<LabRecordSummary>>(emptyList()) }
-    var recordsTotal by remember { mutableIntStateOf(0) }
-
-    // Analytics state
-    var anaLoading by remember { mutableStateOf(false) }
-    var anaError by remember { mutableStateOf<String?>(null) }
-    var anaApprovalCounts by remember { mutableStateOf(ApprovalSummaryCounts()) }
-    var anaRecords by remember { mutableStateOf<List<LabRecordSummary>>(emptyList()) }
-
-    // Record detail modal state
-    var detailLoading by remember { mutableStateOf(false) }
-    var detailRecord by remember { mutableStateOf<LabRecordSummary?>(null) }
-    var detailEvents by remember { mutableStateOf<List<ApprovalTimelineEventItem>>(emptyList()) }
-    var detailError by remember { mutableStateOf<String?>(null) }
-
-    fun markRefreshed() {
-        val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault())
-        lastRefreshedText = fmt.format(Date())
-    }
-
-    fun loadDashboard() {
-        scope.launch {
-            dashLoading = true
-            dashError = null
-            val appDef = async { dataApi.fetchApprovalsSummary() }
-            val reqDef = async { dataApi.fetchRequestsSummary() }
-            val recDef = async { dataApi.fetchRecords(page = 1, pageSize = 8) }
-
-            val appRes = appDef.await()
-            val reqRes = reqDef.await()
-            val recRes = recDef.await()
-
-            listOf(appRes, reqRes, recRes).firstOrNull { it is ApiResult.SessionInvalid }?.let {
-                onSessionInvalid((it as ApiResult.SessionInvalid).message)
-                dashLoading = false
-                return@launch
-            }
-
-            if (appRes is ApiResult.Success) approvalCounts = appRes.data
-            if (reqRes is ApiResult.Success) requestCounts = reqRes.data
-            if (recRes is ApiResult.Success) {
-                recentRecords = recRes.data.first
-            } else if (recRes is ApiResult.Error) {
-                dashError = recRes.message
-            }
-            markRefreshed()
-            dashLoading = false
-        }
-    }
-
-    fun loadRequests(statusFilter: String = reqFilter) {
-        scope.launch {
-            reqLoading = true
-            reqError = null
-            when (val res = dataApi.fetchRequests(page = 1, pageSize = 25, status = statusFilter)) {
-                is ApiResult.Success -> {
-                    requestsList = res.data
-                    markRefreshed()
-                }
-                is ApiResult.SessionInvalid -> onSessionInvalid(res.message)
-                is ApiResult.Error -> reqError = res.message
-            }
-            reqLoading = false
-        }
-    }
-
-    fun loadRecords(query: String = recSearch) {
-        scope.launch {
-            recLoading = true
-            recError = null
-            when (val res = dataApi.fetchRecords(page = 1, pageSize = 25, search = query)) {
-                is ApiResult.Success -> {
-                    recordsList = res.data.first
-                    recordsTotal = res.data.second
-                    markRefreshed()
-                }
-                is ApiResult.SessionInvalid -> onSessionInvalid(res.message)
-                is ApiResult.Error -> recError = res.message
-            }
-            recLoading = false
-        }
-    }
-
-    fun loadAnalytics() {
-        scope.launch {
-            anaLoading = true
-            anaError = null
-            val appDef = async { dataApi.fetchApprovalsSummary() }
-            val recDef = async { dataApi.fetchRecords(page = 1, pageSize = 100) }
-
-            val appRes = appDef.await()
-            val recRes = recDef.await()
-
-            listOf(appRes, recRes).firstOrNull { it is ApiResult.SessionInvalid }?.let {
-                onSessionInvalid((it as ApiResult.SessionInvalid).message)
-                anaLoading = false
-                return@launch
-            }
-
-            if (appRes is ApiResult.Success) anaApprovalCounts = appRes.data
-            if (recRes is ApiResult.Success) {
-                anaRecords = recRes.data.first
-            } else if (recRes is ApiResult.Error) {
-                anaError = recRes.message
-            }
-            markRefreshed()
-            anaLoading = false
-        }
-    }
-
-    fun openRecordDetail(rec: LabRecordSummary) {
-        detailRecord = rec
-        detailEvents = emptyList()
-        detailError = null
-        detailLoading = true
-        scope.launch {
-            when (val res = dataApi.fetchRecordTimeline(rec.id)) {
-                is ApiResult.Success -> {
-                    detailRecord = res.data.first
-                    detailEvents = res.data.second
-                }
-                is ApiResult.SessionInvalid -> {
-                    detailRecord = null
-                    onSessionInvalid(res.message)
-                }
-                is ApiResult.Error -> detailError = res.message
-            }
-            detailLoading = false
-        }
-    }
-
-    LaunchedEffect(refreshNonce) {
-        loadDashboard()
-    }
-
-    LaunchedEffect(activeTab, reqFilter, refreshNonce) {
-        when (activeTab) {
-            QaNavTab.REQUESTS -> loadRequests(reqFilter)
-            QaNavTab.RECORDS -> loadRecords(recSearch)
-            QaNavTab.ANALYTICS -> loadAnalytics()
-            else -> Unit
-        }
-    }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
 
@@ -242,7 +69,7 @@ fun MainDashboardShell(
             topBar = {
                 CtTopBar(
                     userName = session.fullName.ifBlank { session.email },
-                    onRefresh = { refreshNonce++ },
+                    onRefresh = onRefresh,
                 )
             },
             bottomBar = {
@@ -264,15 +91,15 @@ fun MainDashboardShell(
                             )
                             QaNavTab.entries.forEach { tab ->
                                 NavigationBarItem(
-                                    selected = activeTab == tab,
-                                    onClick = { activeTab = tab },
+                                    selected = state.activeTab == tab,
+                                    onClick = { onSelectTab(tab) },
                                     colors = navItemColors,
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    icon = { Icon(tab.icon(), contentDescription = tab.label) },
                                     label = {
                                         Text(
                                             text = tab.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (activeTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                            fontWeight = if (state.activeTab == tab) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
@@ -304,10 +131,10 @@ fun MainDashboardShell(
                         )
                         QaNavTab.entries.forEach { tab ->
                             NavigationRailItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
+                                selected = state.activeTab == tab,
+                                onClick = { onSelectTab(tab) },
                                 colors = railColors,
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                icon = { Icon(tab.icon(), contentDescription = tab.label) },
                                 label = {
                                     Text(
                                         text = tab.label,
@@ -323,47 +150,47 @@ fun MainDashboardShell(
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    when (activeTab) {
+                    when (state.activeTab) {
                         QaNavTab.DASHBOARD -> DashboardScreen(
-                            loading = dashLoading,
-                            error = dashError,
-                            lastRefreshed = lastRefreshedText,
-                            approvalCounts = approvalCounts,
-                            requestCounts = requestCounts,
-                            recentRecords = recentRecords,
-                            onRetry = { loadDashboard() },
-                            onNavigateRequests = { activeTab = QaNavTab.REQUESTS },
-                            onNavigateRecords = { activeTab = QaNavTab.RECORDS },
-                            onNavigateAnalytics = { activeTab = QaNavTab.ANALYTICS },
-                            onSelectRecord = { openRecordDetail(it) },
+                            loading = state.dashLoading,
+                            error = state.dashError,
+                            lastRefreshed = state.lastRefreshed,
+                            approvalCounts = state.approvalCounts,
+                            requestCounts = state.requestCounts,
+                            recentRecords = state.recentActivities,
+                            onRetry = onRetryDashboard,
+                            onNavigateRequests = { onSelectTab(QaNavTab.REQUESTS) },
+                            onNavigateRecords = { onSelectTab(QaNavTab.RECORDS) },
+                            onNavigateAnalytics = { onSelectTab(QaNavTab.ANALYTICS) },
+                            onSelectRecord = onSelectRecord,
                         )
 
                         QaNavTab.REQUESTS -> RequestsScreen(
-                            loading = reqLoading,
-                            error = reqError,
-                            activeFilter = reqFilter,
-                            requests = requestsList,
-                            onFilterChange = { reqFilter = it },
-                            onRetry = { loadRequests(reqFilter) },
+                            loading = state.reqLoading,
+                            error = state.reqError,
+                            activeFilter = state.reqFilter,
+                            requests = state.requests,
+                            onFilterChange = onRequestFilterChange,
+                            onRetry = onRetryRequests,
                         )
 
                         QaNavTab.RECORDS -> RecordsScreen(
-                            loading = recLoading,
-                            error = recError,
-                            searchQuery = recSearch,
-                            total = recordsTotal,
-                            records = recordsList,
-                            onSearchChange = { recSearch = it },
-                            onSearchSubmit = { loadRecords(recSearch) },
-                            onSelectRecord = { openRecordDetail(it) },
+                            loading = state.recLoading,
+                            error = state.recError,
+                            searchQuery = state.recSearch,
+                            total = state.recordsTotal,
+                            records = state.records,
+                            onSearchChange = onSearchChange,
+                            onSearchSubmit = onSearchSubmit,
+                            onSelectRecord = onSelectRecord,
                         )
 
                         QaNavTab.ANALYTICS -> AnalyticsScreen(
-                            loading = anaLoading,
-                            error = anaError,
-                            approvalCounts = anaApprovalCounts,
-                            records = anaRecords,
-                            onRetry = { loadAnalytics() },
+                            loading = state.anaLoading,
+                            error = state.anaError,
+                            approvalCounts = state.anaApprovalCounts,
+                            records = state.anaRecords,
+                            onRetry = onRetryAnalytics,
                         )
 
                         QaNavTab.PROFILE -> ProfileScreen(
@@ -376,13 +203,13 @@ fun MainDashboardShell(
         }
     }
 
-    detailRecord?.let { rec ->
+    state.detailRecord?.let { rec ->
         RecordDetailDialog(
             record = rec,
-            events = detailEvents,
-            loading = detailLoading,
-            error = detailError,
-            onDismiss = { detailRecord = null },
+            events = state.detailEvents,
+            loading = state.detailLoading,
+            error = state.detailError,
+            onDismiss = onDismissDetail,
         )
     }
 }

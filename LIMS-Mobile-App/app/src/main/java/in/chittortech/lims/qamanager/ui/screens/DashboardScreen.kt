@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.AssignmentReturn
+import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.HourglassTop
@@ -33,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.chittortech.lims.qamanager.network.ApprovalSummaryCounts
 import `in`.chittortech.lims.qamanager.network.LabRecordSummary
@@ -95,7 +97,7 @@ fun DashboardScreen(
                         Text(
                             text = "${approvalCounts.pendingQa} pending QA approval • ${approvalCounts.returnedForCorrection} returned records • ${requestCounts.returnedTests} returned tests",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CtColors.NavyDeep,
+                            color = CtColors.InfoText,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -136,7 +138,7 @@ fun DashboardScreen(
                         label = "Returned Records",
                         value = approvalCounts.returnedForCorrection.toString(),
                         accent = CtColors.ErrorText,
-                        icon = Icons.Outlined.AssignmentReturn,
+                        icon = Icons.AutoMirrored.Outlined.AssignmentReturn,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -156,7 +158,7 @@ fun DashboardScreen(
                     CtMetricTile(
                         label = "Total Submissions",
                         value = approvalCounts.totalSubmitted.toString(),
-                        accent = CtColors.NavyDeep,
+                        accent = MaterialTheme.colorScheme.primary,
                         icon = Icons.Outlined.CheckCircle,
                         modifier = Modifier.weight(1f),
                     )
@@ -168,6 +170,9 @@ fun DashboardScreen(
         item {
             CtSectionHeader(title = "Testing & Request Operations")
         }
+        if (loading && recentRecords.isEmpty()) {
+            item { CtSkeletonCard(120) }
+        } else {
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -246,6 +251,7 @@ fun DashboardScreen(
                 }
             }
         }
+        }
 
         item {
             CtSectionHeader(
@@ -277,7 +283,9 @@ private fun OpStatColumn(label: String, value: String, modifier: Modifier = Modi
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

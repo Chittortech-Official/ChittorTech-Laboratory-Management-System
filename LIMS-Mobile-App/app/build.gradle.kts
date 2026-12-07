@@ -21,8 +21,8 @@ android {
         applicationId = "in.chittortech.lims"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
 
         buildConfigField("String", "LIMS_BASE_URL", "\"https://lims.chittortech.in\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
