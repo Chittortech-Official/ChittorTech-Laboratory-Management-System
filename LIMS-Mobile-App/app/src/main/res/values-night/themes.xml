@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ChittorTech.Main" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B1120</item>
+    </style>
+
+    <!-- Keep pure white splash screen consistent under dark mode without black flash -->
+    <style name="Theme.ChittorTech.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFFFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_emblem</item>
+        <item name="postSplashScreenTheme">@style/Theme.ChittorTech.Main</item>
+    </style>
+</resources>
+
