@@ -18,7 +18,10 @@ captures/
 *.dex
 *.jks
 *.keystore
+keystore.properties
+play-store-assets/
 
 # OS / misc
 .DS_Store
 Thumbs.db
+
