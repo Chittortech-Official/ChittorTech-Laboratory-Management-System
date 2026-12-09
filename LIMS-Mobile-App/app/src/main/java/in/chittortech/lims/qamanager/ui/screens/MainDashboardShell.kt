@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
-import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Person
@@ -41,7 +41,7 @@ private fun QaNavTab.icon(): ImageVector = when (this) {
     QaNavTab.DASHBOARD -> Icons.Outlined.Dashboard
     QaNavTab.REQUESTS -> Icons.AutoMirrored.Outlined.Assignment
     QaNavTab.RECORDS -> Icons.Outlined.FolderOpen
-    QaNavTab.ANALYTICS -> Icons.Outlined.Analytics
+    QaNavTab.DOWNLOADS -> Icons.Outlined.FileDownload
     QaNavTab.PROFILE -> Icons.Outlined.Person
 }
 
@@ -161,7 +161,7 @@ fun MainDashboardShell(
                             onRetry = onRetryDashboard,
                             onNavigateRequests = { onSelectTab(QaNavTab.REQUESTS) },
                             onNavigateRecords = { onSelectTab(QaNavTab.RECORDS) },
-                            onNavigateAnalytics = { onSelectTab(QaNavTab.ANALYTICS) },
+                            onNavigateAnalytics = { onSelectTab(QaNavTab.DOWNLOADS) },
                             onSelectRecord = onSelectRecord,
                         )
 
@@ -185,12 +185,13 @@ fun MainDashboardShell(
                             onSelectRecord = onSelectRecord,
                         )
 
-                        QaNavTab.ANALYTICS -> AnalyticsScreen(
+                        QaNavTab.DOWNLOADS -> DownloadsScreen(
                             loading = state.anaLoading,
                             error = state.anaError,
-                            approvalCounts = state.anaApprovalCounts,
+                            session = session,
                             records = state.anaRecords,
                             onRetry = onRetryAnalytics,
+                            onSelectRecord = onSelectRecord,
                         )
 
                         QaNavTab.PROFILE -> ProfileScreen(

@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
-import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -242,8 +242,8 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f),
                         )
                         QuickNavButton(
-                            label = "Analytics",
-                            icon = Icons.Outlined.Analytics,
+                            label = "Downloads",
+                            icon = Icons.Outlined.FileDownload,
                             onClick = onNavigateAnalytics,
                             modifier = Modifier.weight(1f),
                         )

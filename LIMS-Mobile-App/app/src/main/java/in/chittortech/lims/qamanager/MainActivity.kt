@@ -5,18 +5,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import `in`.chittortech.lims.qamanager.ui.QaPortalViewModel
+import `in`.chittortech.lims.qamanager.ui.screens.BrandedSplashScreen
 import `in`.chittortech.lims.qamanager.ui.screens.LoginScreen
 import `in`.chittortech.lims.qamanager.ui.screens.MainDashboardShell
 import `in`.chittortech.lims.qamanager.ui.theme.ChittorTechTheme
+
+private enum class RootRoute {
+    SPLASH,
+    LOGIN,
+    DASHBOARD,
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -33,14 +37,20 @@ class MainActivity : ComponentActivity() {
             ChittorTechTheme {
                 val state by viewModel.uiState.collectAsState()
 
-                if (state.checkingStartupSession) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    val current = state.session
-                    if (current == null) {
-                        LoginScreen(
+                val route = when {
+                    state.checkingStartupSession -> RootRoute.SPLASH
+                    state.session == null -> RootRoute.LOGIN
+                    else -> RootRoute.DASHBOARD
+                }
+
+                Crossfade(
+                    targetState = route,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "rootRouteTransition",
+                ) { target ->
+                    when (target) {
+                        RootRoute.SPLASH -> BrandedSplashScreen()
+                        RootRoute.LOGIN -> LoginScreen(
                             turnstileSiteKey = state.turnstileSiteKey,
                             configError = state.configError,
                             bannerMessage = state.bannerMessage,
@@ -51,22 +61,26 @@ class MainActivity : ComponentActivity() {
                                 viewModel.signIn(email, password, captchaToken)
                             },
                         )
-                    } else {
-                        MainDashboardShell(
-                            session = current,
-                            state = state,
-                            onSelectTab = viewModel::selectTab,
-                            onRefresh = viewModel::refreshCurrentTab,
-                            onRetryDashboard = { viewModel.loadDashboard(forceRefresh = true) },
-                            onRequestFilterChange = viewModel::setRequestFilter,
-                            onRetryRequests = { viewModel.loadRequests(forceRefresh = true) },
-                            onSearchChange = viewModel::onSearchQueryChange,
-                            onSearchSubmit = viewModel::submitSearch,
-                            onRetryAnalytics = { viewModel.loadAnalytics(forceRefresh = true) },
-                            onSelectRecord = viewModel::openRecordDetail,
-                            onDismissDetail = viewModel::dismissRecordDetail,
-                            onSignOut = viewModel::signOut,
-                        )
+                        RootRoute.DASHBOARD -> {
+                            val current = state.session
+                            if (current != null) {
+                                MainDashboardShell(
+                                    session = current,
+                                    state = state,
+                                    onSelectTab = viewModel::selectTab,
+                                    onRefresh = viewModel::refreshCurrentTab,
+                                    onRetryDashboard = { viewModel.loadDashboard(forceRefresh = true) },
+                                    onRequestFilterChange = viewModel::setRequestFilter,
+                                    onRetryRequests = { viewModel.loadRequests(forceRefresh = true) },
+                                    onSearchChange = viewModel::onSearchQueryChange,
+                                    onSearchSubmit = viewModel::submitSearch,
+                                    onRetryAnalytics = { viewModel.loadAnalytics(forceRefresh = true) },
+                                    onSelectRecord = viewModel::openRecordDetail,
+                                    onDismissDetail = viewModel::dismissRecordDetail,
+                                    onSignOut = viewModel::signOut,
+                                )
+                            }
+                        }
                     }
                 }
             }

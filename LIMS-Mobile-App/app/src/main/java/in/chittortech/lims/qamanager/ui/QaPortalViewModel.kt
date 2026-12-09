@@ -32,7 +32,7 @@ enum class QaNavTab(val label: String) {
     DASHBOARD("Dashboard"),
     REQUESTS("Requests"),
     RECORDS("Records"),
-    ANALYTICS("Analytics"),
+    DOWNLOADS("Downloads"),
     PROFILE("Profile"),
 }
 
@@ -275,7 +275,7 @@ class QaPortalViewModel(
             QaNavTab.DASHBOARD -> loadDashboard(forceRefresh = false)
             QaNavTab.REQUESTS -> loadRequests(_uiState.value.reqFilter, forceRefresh = false)
             QaNavTab.RECORDS -> loadRecords(_uiState.value.recSearch, forceRefresh = false)
-            QaNavTab.ANALYTICS -> loadAnalytics(forceRefresh = false)
+            QaNavTab.DOWNLOADS -> loadAnalytics(forceRefresh = false)
             QaNavTab.PROFILE -> Unit
         }
     }
@@ -285,7 +285,7 @@ class QaPortalViewModel(
             QaNavTab.DASHBOARD -> loadDashboard(forceRefresh = true)
             QaNavTab.REQUESTS -> loadRequests(_uiState.value.reqFilter, forceRefresh = true)
             QaNavTab.RECORDS -> loadRecords(_uiState.value.recSearch, forceRefresh = true)
-            QaNavTab.ANALYTICS -> loadAnalytics(forceRefresh = true)
+            QaNavTab.DOWNLOADS -> loadAnalytics(forceRefresh = true)
             QaNavTab.PROFILE -> loadDashboard(forceRefresh = true)
         }
     }
